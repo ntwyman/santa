@@ -6,12 +6,12 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v3`: `baseline-v2`, then the straddle LNS pass (ticket 10, Braveheart) |
-| Total time | **10,245,623,824 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v4`: beam (03, `64 3 32`), then the unified window re-packer (07): `improve … window=8,12,16,20,24 states=500000 threads=10` |
+| Total time | **10,245,623,781 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 47,978 min (0.0005%) |
-| Previous | `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
+| Gap | 47,935 min (0.0005%) |
+| Previous | `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -62,6 +62,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-18: tickets 01–04 merged into `main`; the chain beam → `improve` windows → `repack_windows` 20 reaches 10,245,624,017, promoted as `baseline-v2` ([05](issues/05-combine-winners.md)). Duplicate window re-packers are left for [07](issues/07-unify-window-repack.md).
 - 2026-12-18: ticket 10's straddle LNS (PR #1, Braveheart) takes `baseline-v2` to 10,245,623,824 (−193), promoted as `baseline-v3`.
 - 2026-12-18: ticket 07: the two window re-packers are merged into one, `repack::repack_windows`, run as `improve … window=`. It combines 04's driver (step-1 sweeps to convergence, several sizes, threads) with 02's search, which found at least as much as 04's on every window tested, 3–4× faster. From the beam plan, `window=8,12,16,20,24 states=500000 threads=10` reaches 10,245,623,781 VALID in 12 min (−236 vs `baseline-v2`; plan `candidates/07-unified.json`, not yet promoted) ([07](issues/07-unify-window-repack.md)).
+- 2026-12-18: ticket 07's unified re-packer on the ticket 03 beam plan reaches 10,245,623,781 (−43 vs `baseline-v3`), promoted as `baseline-v4`.
 
 ## Fog
 
