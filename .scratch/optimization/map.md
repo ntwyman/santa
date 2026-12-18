@@ -44,6 +44,7 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 - 2026-12-18: per-suffix integrality (DFFs, coal rule) adds 0 to the LB on the real list; proven headroom stays 163,863 min, all of it from trip coupling; small-instance optima close ~60–70% of greedy's gap ([01](issues/01-tighter-lower-bound.md)).
 - 2026-12-18: ticket 02: an exact branch-and-bound re-pack (`src/repack.rs`) saves 60 min on the tail (K=190); slid as windows of 15–20 trips over the whole road it saves 115,255 min, giving 10,245,624,454 VALID with gap 48,608 ([02](issues/02-tail-exhaustive-repack.md)).
 - 2026-12-18: ticket 03: a beam search over trips (`src/beam.rs`, `beam … 64 3 32`, ~6 min) reaches 10,245,628,806 (gap 52,960, −110,903 vs baseline). VALID, not yet promotion-checked; see `issues/03-lookahead-fill.md`.
+- 2026-12-18: local search (04): exact re-pack of sliding windows of 8–16 trips saves 115,052 min (→ 10,245,624,657, gap 48,811); two-trip swaps/annealing save ≤ 11k. See [04](issues/04-local-search-pass.md).
 
 ## Fog
 

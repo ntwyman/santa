@@ -6,6 +6,7 @@
 
 pub mod beam;
 pub mod check;
+pub mod improve;
 pub mod parse;
 pub mod repack;
 pub mod solve;
