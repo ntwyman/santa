@@ -41,6 +41,7 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 
 - 2026-12-18: cost model and output order fixed (ADR-0001).
 - 2026-12-18: baseline is farthest-first + exact fill, gap 0.0016% (ADR-0002).
+- 2026-12-18: ticket 02: an exact branch-and-bound re-pack (`src/repack.rs`) saves 60 min on the tail (K=190); slid as windows of 15–20 trips over the whole road it saves 115,255 min, giving 10,245,624,454 VALID with gap 48,608 ([02](issues/02-tail-exhaustive-repack.md)).
 
 ## Fog
 
