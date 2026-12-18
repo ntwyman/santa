@@ -1,0 +1,49 @@
+# Optimization map
+
+Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on `docs/santas_list.txt`. Several agents work this map in parallel. Each agent claims one ticket in `issues/` and follows the protocol in `docs/agents/issue-tracker.md` (Wayfinding operations).
+
+## Baseline
+
+| | Value |
+|---|---|
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v1` (farthest-first + exact fill, ADR-0002) |
+| Total time | **10,245,739,709 min** |
+| Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
+| Lower bound | 10,245,575,846 min |
+| Gap | 163,863 min (0.0016%) |
+
+The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
+
+## Working rules
+
+- Work in your own git worktree on branch `opt/<NN>-<slug>`, so parallel agents don't collide.
+- Add new strategies alongside the existing code, as a new `Fill` variant or an improvement pass that takes a plan and returns a plan. Keep `Fill::Exact` unchanged so the baseline stays reproducible.
+- Write each experiment's output to `candidates/<NN>-<slug>.json`, run `check` on it, and quote the result in your ticket's `## Answer`.
+- Keep the farthest trip last and indexes descending within each trip (ADR-0001).
+
+## Notes
+
+- **Where the gap is.** Nearly all of it is distance; the trip count is already at the minimum. The excess is spread along the whole road, about 0.55 extra trips per index position on average and at most 5 at any position:
+
+  | Index range | Excess (min) |
+  |---|---|
+  | 0–1k | 617 |
+  | 1k–10k | 4,738 |
+  | 10k–100k | 48,177 |
+  | 100k–200k | 53,422 |
+  | 200k–290k | 52,364 |
+  | 290k–300k | 4,545 |
+
+- **Why it's there.** Every trip except seven is exactly 100 lbs. The seven non-full trips are all near the workshop (`i_max` ≤ 82). So the excess comes from houses that don't fit when their turn comes: each waits for a later trip, and that trip has to travel back out to it. The LB treats load as fluid and charges nothing for this, so part of the gap may be unavoidable.
+- **Another agent's plan** (`candidates/dell.json`, git-ignored, same total trip count) scored 10,245,739,733, 24 minutes worse. 68,232 of its 68,247 trips are identical to ours. The 15 that differ all have `i_max` between 9 and 82, and its version has one more full trip. So the trips near the workshop still have at least a little slack. It also lists the farthest trip first, which loses about 150k minutes under the one-way reading.
+
+## Decisions so far
+
+- 2026-12-18: cost model and output order fixed (ADR-0001).
+- 2026-12-18: baseline is farthest-first + exact fill, gap 0.0016% (ADR-0002).
+
+## Fog
+
+- How much of the 163,863-minute gap can any plan close? Ticket 01 answers this. Until it does, nobody knows whether to expect tens of minutes or tens of thousands.
+- Does the organizers' verifier treat the final trip as one-way? Ticket 06.
+- Would exact fill's coal rule break down on a manifest with much less coal? That doesn't matter for the real input.

@@ -1,3 +1,11 @@
+## Project
+
+This is a solver for Santa's Express Delivery Challenge, written in Rust.
+
+- **Domain and cost model**: read `CONTEXT.md` before changing the solver or the checker.
+- **Optimization work**: read `.scratch/optimization/map.md` before you start. It holds the baseline score, what's been learned, and the working rules. Then claim one ticket in `.scratch/optimization/issues/`.
+- **Baseline**: `nick_twyman_solution.json` is the submission. Replace it only with a plan that `check` reports VALID with a strictly lower total time.
+
 ## Agent skills
 
 ### Issue tracker
