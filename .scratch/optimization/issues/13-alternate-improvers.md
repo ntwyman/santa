@@ -1,7 +1,7 @@
 # 13: Alternate window re-packs and straddle LNS until neither improves
 
 Type: prototype
-Status: claimed (Bauhaus)
+Status: resolved
 Blocked by: none
 
 ## Question
@@ -23,3 +23,17 @@ The answer has a table of each round's `check` result and runtime, and says whet
 | 2 | 10,245,623,733 (697 s) | 10,245,623,733 (137 s) |
 
 Two rounds saved 2 minutes in total, and the second saved nothing. Once both passes have run once, their moves are used up. Further gains have to come from a different starting plan (tickets 11 and 12) or from larger neighbourhoods. The second question, larger windows on their own, is being tested with 28-trip windows on ticket 11's plan, and the result will be added below.
+
+### Larger neighbourhoods (added later)
+
+Starting from ticket 11's plan, 10,245,623,655:
+
+| Pass | Result | Saved | Runtime |
+|---|---|---|---|
+| `improve window=28` | 10,245,623,653 | 2 | 632 s |
+| `straddle_lns --max-trips 36 --nodes 3000000 --passes 4` | 10,245,623,621 | 32 | 597 s |
+| `straddle_lns --max-trips 44 --nodes 6000000 --passes 4` | 10,245,623,617 | 4 (1 of 8,655 groups) | 1,514 s |
+| `--mode bridge --min-span 10` at 36 trips | no change | 0 of 5,465 groups | 282 s |
+| `--min-excess 0`, straddle or hotspot | no change | only 1 group is built, so this setting doesn't widen the search | under 1 s |
+
+Bigger consecutive windows stop paying off at about 24 trips, and bigger `straddle_lns` groups at about 36. Every group-selection setting is now exhausted on this plan. Status: resolved.
