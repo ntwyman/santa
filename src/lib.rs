@@ -5,6 +5,7 @@
 //! at 1,200 mph = 20 miles/min). Total time is the sum over all trips.
 
 pub mod check;
+pub mod improve;
 pub mod parse;
 pub mod solve;
 

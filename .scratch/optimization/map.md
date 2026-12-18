@@ -41,6 +41,7 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 
 - 2026-12-18: cost model and output order fixed (ADR-0001).
 - 2026-12-18: baseline is farthest-first + exact fill, gap 0.0016% (ADR-0002).
+- 2026-12-18: local search (04): exact re-pack of sliding windows of 8–16 trips saves 115,052 min (→ 10,245,624,657, gap 48,811); two-trip swaps/annealing save ≤ 11k. See [04](issues/04-local-search-pass.md).
 
 ## Fog
 
