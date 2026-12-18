@@ -1,7 +1,7 @@
 # 06: Ask the organizers whether the final trip returns
 
 Type: grilling
-Status: ready-for-human
+Status: resolved
 Blocked by: none
 
 ## Question
@@ -11,3 +11,7 @@ Does the official verifier count the final trip as a round trip, or one-way? See
 ## Done when
 
 The organizers' answer is recorded here and ADR-0001 is updated to match.
+
+## Answer
+
+2026-12-18, from the organizers via the user: the final trip is timed until Santa gets back to the workshop, so **every trip is a round trip**. Trip order doesn't change the score. ADR-0001 is updated to match.

@@ -6,11 +6,12 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v1` (farthest-first + exact fill, ADR-0002) |
-| Total time | **10,245,739,709 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v2`: beam search, then two window re-pack passes (ticket 05) |
+| Total time | **10,245,624,017 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 163,863 min (0.0016%) |
+| Gap | 48,171 min (0.0005%) |
+| Previous | `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -35,7 +36,7 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
   | 290k–300k | 4,545 |
 
 - **Why it's there.** Every trip except seven is exactly 100 lbs. The seven non-full trips are all near the workshop (`i_max` ≤ 82). So the excess comes from houses that don't fit when their turn comes: each waits for a later trip, and that trip has to travel back out to it. The LB treats load as fluid and charges nothing for this, so part of the gap may be unavoidable.
-- **Another agent's plan** (`candidates/dell.json`, git-ignored, same total trip count) scored 10,245,739,733, 24 minutes worse. 68,232 of its 68,247 trips are identical to ours. The 15 that differ all have `i_max` between 9 and 82, and its version has one more full trip. So the trips near the workshop still have at least a little slack. It also lists the farthest trip first, which loses about 150k minutes under the one-way reading.
+- **Another agent's plan** (`candidates/dell.json`, git-ignored, same total trip count) scored 10,245,739,733, 24 minutes worse. 68,232 of its 68,247 trips are identical to ours. The 15 that differ all have `i_max` between 9 and 82, and its version has one more full trip, yet those 15 trips cost 24 minutes more than ours. So `dell.json` says nothing about slack near the workshop (ticket 02 checked this).
 
 ## Decisions so far
 
@@ -44,10 +45,11 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 - 2026-12-18: per-suffix integrality (DFFs, coal rule) adds 0 to the LB on the real list; proven headroom stays 163,863 min, all of it from trip coupling; small-instance optima close ~60–70% of greedy's gap ([01](issues/01-tighter-lower-bound.md)).
 - 2026-12-18: ticket 02: an exact branch-and-bound re-pack (`src/repack.rs`) saves 60 min on the tail (K=190); slid as windows of 15–20 trips over the whole road it saves 115,255 min, giving 10,245,624,454 VALID with gap 48,608 ([02](issues/02-tail-exhaustive-repack.md)).
 - 2026-12-18: ticket 03: a beam search over trips (`src/beam.rs`, `beam … 64 3 32`, ~6 min) reaches 10,245,628,806 (gap 52,960, −110,903 vs baseline). VALID, not yet promotion-checked; see `issues/03-lookahead-fill.md`.
+- 2026-12-18: the organizers confirmed every trip is a round trip, including the last ([06](issues/06-one-way-final-trip.md)); `dell.json`'s farthest-first order costs it nothing.
 - 2026-12-18: local search (04): exact re-pack of sliding windows of 8–16 trips saves 115,052 min (→ 10,245,624,657, gap 48,811); two-trip swaps/annealing save ≤ 11k. See [04](issues/04-local-search-pass.md).
+- 2026-12-18: tickets 01–04 merged into `main`; the chain beam → `improve` windows → `repack_windows` 20 reaches 10,245,624,017, promoted as `baseline-v2` ([05](issues/05-combine-winners.md)). Duplicate window re-packers are left for [07](issues/07-unify-window-repack.md).
 
 ## Fog
 
-- How much of the 163,863-minute gap can any plan close? Ticket 01 answers this. Until it does, nobody knows whether to expect tens of minutes or tens of thousands.
-- Does the organizers' verifier treat the final trip as one-way? Ticket 06.
+- How much of the remaining gap can any plan close? Ticket 01 found no tighter provable bound, so the true optimum is still unknown.
 - Would exact fill's coal rule break down on a manifest with much less coal? That doesn't matter for the real input.
