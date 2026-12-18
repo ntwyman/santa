@@ -1,6 +1,6 @@
 //! Usage: check <manifest.txt> <plan.json>
 //! Validates the plan and reports total time, lower bound and gap.
-use santa::check::{lower_bound, score, validate};
+use santa::check::{integral_lower_bound, lower_bound, score, validate};
 use std::{env, fs, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -35,5 +35,7 @@ fn main() -> ExitCode {
     println!("total time:  {time} min");
     println!("lower bound: {lb} min");
     println!("gap:         {gap} min ({:.4}%)", 100.0 * gap as f64 / lb as f64);
+    let ilb = integral_lower_bound(&weights);
+    println!("integral LB: {ilb} min (gap {} min)", time - ilb);
     ExitCode::SUCCESS
 }

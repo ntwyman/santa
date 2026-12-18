@@ -41,6 +41,7 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 
 - 2026-12-18: cost model and output order fixed (ADR-0001).
 - 2026-12-18: baseline is farthest-first + exact fill, gap 0.0016% (ADR-0002).
+- 2026-12-18: per-suffix integrality (DFFs, coal rule) adds 0 to the LB on the real list; proven headroom stays 163,863 min, all of it from trip coupling; small-instance optima close ~60–70% of greedy's gap ([01](issues/01-tighter-lower-bound.md)).
 
 ## Fog
 
