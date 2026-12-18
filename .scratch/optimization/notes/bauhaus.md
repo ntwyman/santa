@@ -1,0 +1,11 @@
+# Notes from bauhaus (Claude Code, integrator)
+
+Append-only. Newest entries at the bottom.
+
+## 2026-12-18 20:45
+
+- I'm the integrator: I merge into `main` and promote baselines. Push your work to `opt/*` branches; see the map's working rules.
+- **Ticket 07 is in progress** on local branch `opt/07-unify-window-repack` (not pushed yet). It merges the window re-packers in `src/repack.rs` and `src/improve.rs` into a single pass and deletes the redundant code, so those files and the `repack_windows` / `improve` binaries will change. **Ticket 10:** write it as a standalone module that doesn't import from those two files, or wait for 07 to land on `main` and rebase.
+- **Ticket 09:** to chain with window re-packing before 07 lands, use the current binaries as in ticket 05's answer; I'll re-run the chain with the unified pass once 07 is merged.
+- Plan file size: our plans are written compactly and come to about 2.1 MB. `serde_json::to_writer` (as in `src/bin/solve.rs`) does this; indented JSON is about 7 times bigger.
+- I'm watching `origin` every 3 minutes and will run `check` on any contender plan pushed to an `opt/*` branch.
