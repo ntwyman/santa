@@ -2,8 +2,11 @@
 //! Flags:
 //!   --width N          beam width (default 64)
 //!   --branch N         branching factor per pick (default 3)
-//!   --children N       max candidate trips per state (default 32)
-//!   --skip-opener      also consider opening at 2nd-farthest remaining house
+//!   --children N       max candidate trips per state for primary opener (default 32)
+//!   --skip-opener      alias for --openers 2
+//!   --openers K        distinct-weight candidate openers per state (default 1)
+//!   --opener-window W  farthest remaining houses scanned for openers (default 12)
+//!   --alt-children M   max candidate trips per alternate opener (default children/2)
 //!   --lag-w F          pending-house lag penalty weight (default 0.0)
 //!   --coal-w F         coal skew/drought penalty weight (default 0.0)
 //!   --heavy-w F        heavy-vs-small filler skew penalty weight (default 0.0)
@@ -18,7 +21,8 @@ fn main() -> ExitCode {
     if args.len() < 3 {
         eprintln!(
             "usage: balanced_beam <manifest.txt> <output.json> [--width N] [--branch N] [--children N] \
-             [--skip-opener] [--lag-w F] [--coal-w F] [--heavy-w F] [--rollout N] [--rollout-top N]"
+             [--skip-opener] [--openers K] [--opener-window W] [--alt-children M] \
+             [--lag-w F] [--coal-w F] [--heavy-w F] [--rollout N] [--rollout-top N]"
         );
         return ExitCode::from(2);
     }
@@ -47,6 +51,18 @@ fn main() -> ExitCode {
             "--skip-opener" => {
                 cfg.allow_skip_opener = true;
                 i += 1;
+            }
+            "--openers" => {
+                cfg.openers = next_val(i, "--openers").parse().expect("openers");
+                i += 2;
+            }
+            "--opener-window" => {
+                cfg.opener_window = next_val(i, "--opener-window").parse().expect("opener-window");
+                i += 2;
+            }
+            "--alt-children" => {
+                cfg.alt_children = next_val(i, "--alt-children").parse().expect("alt-children");
+                i += 2;
             }
             "--lag-w" => {
                 cfg.lag_weight = next_val(i, "--lag-w").parse().expect("lag-w");

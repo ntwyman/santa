@@ -1,16 +1,16 @@
-//! Parallel inventory-balanced & rollout-guided beam search (Line B).
+//! Parallel distinct-weight multi-opener & wide beam search (Tickets 09 & 11).
 //!
 //! Extends `src/beam.rs` without modifying it:
 //! - Uses 10-core `rayon` parallelism for per-trip state expansion and scoring.
-//! - Adds O(1) frontier health features (pending-house lag, coal-mod-5 / local
-//!   coal shortage skew, and heavy-vs-small filler imbalance near frontier `t`)
-//!   that pure fluid LB cannot see.
-//! - Supports short exact-fill greedy rollouts (`rollout_trips`) on top children
-//!   to directly estimate multi-trip coupling cost.
-//! - Supports optional relaxed opener (`allow_skip_opener`), allowing a trip to
-//!   open at the 2nd-farthest remaining house when the farthest pairs poorly.
-
-use std::collections::HashMap;
+//! - Supports distinct-weight multi-opener branching (`openers >= 2`), picking
+//!   the farthest remaining house of up to `openers` distinct weight classes
+//!   within the top `opener_window` remaining houses (avoiding dominated
+//!   same-weight skips and duplicate trip generation).
+//! - Uses stack-allocated option arrays in DFS, zero-clone sort+dedup, compact
+//!   `Vec<u32>` pending lists, and O(`pend.len()`) fluid-LB scoring so wide
+//!   beams (`width = 256..512`) run fast on 300k houses.
+//! - Keeps optional frontier health penalties and short greedy rollouts for
+//!   experimentation / ablation.
 
 use rayon::prelude::*;
 
@@ -22,10 +22,16 @@ pub struct BalancedBeamConfig {
     pub width: usize,
     /// Alternatives considered at each pick within a trip.
     pub branch: usize,
-    /// Maximum candidate trips generated per state (per opener).
+    /// Maximum candidate trips generated per state for the primary opener.
     pub children: usize,
-    /// Also branch on opening at the 2nd-farthest remaining house.
+    /// Legacy alias: when true and `openers <= 1`, behaves as `openers = 2`.
     pub allow_skip_opener: bool,
+    /// Number of distinct-weight candidate openers considered per state (1 = farthest only).
+    pub openers: usize,
+    /// How many farthest remaining houses to scan when selecting distinct-weight openers.
+    pub opener_window: usize,
+    /// Maximum candidate trips generated per alternate opener (0 = `children / 2`).
+    pub alt_children: usize,
     /// Penalty weight per unit of pending-house lag above frontier `t`.
     pub lag_weight: f64,
     /// Penalty weight on coal shortage / coal-mod-5 misalignment in `pend` + local band.
@@ -34,7 +40,7 @@ pub struct BalancedBeamConfig {
     pub heavy_skew_weight: f64,
     /// Number of greedy exact-fill rollout trips used to re-rank top candidates (0 = off).
     pub rollout_trips: usize,
-    /// How many top analytic candidates get rollout evaluation (defaults to 2 * width).
+    /// How many top analytic candidates get rollout evaluation (0 = 3 * width).
     pub rollout_top: usize,
 }
 
@@ -45,11 +51,36 @@ impl Default for BalancedBeamConfig {
             branch: 3,
             children: 32,
             allow_skip_opener: false,
+            openers: 1,
+            opener_window: 12,
+            alt_children: 0,
             lag_weight: 0.0,
             coal_skew_weight: 0.0,
             heavy_skew_weight: 0.0,
             rollout_trips: 0,
             rollout_top: 0,
+        }
+    }
+}
+
+impl BalancedBeamConfig {
+    #[inline]
+    fn effective_openers(&self) -> usize {
+        if self.openers >= 2 {
+            self.openers
+        } else if self.allow_skip_opener {
+            2
+        } else {
+            1
+        }
+    }
+
+    #[inline]
+    fn effective_alt_children(&self) -> usize {
+        if self.alt_children > 0 {
+            self.alt_children
+        } else {
+            (self.children / 2).max(4)
         }
     }
 }
@@ -65,66 +96,106 @@ struct Ctx<'a> {
     w: &'a [u32],
     prev: Vec<[u32; 10]>,
     pre: Vec<u64>,
-    /// `cnt[x][c]` = count of houses of class `c` in `0..x`.
     cnt: Vec<[u32; 10]>,
     class_w: [u32; 10],
 }
 
 #[derive(Clone)]
 struct State {
-    t: usize,
-    pend: Vec<usize>,
+    t: u32,
+    pend: Vec<u32>,
     g: u64,
     node: u32,
 }
 
 impl State {
     #[inline]
-    fn top(&self) -> Option<usize> {
+    fn top(&self) -> Option<u32> {
         self.pend.first().copied().or(self.t.checked_sub(1))
     }
 
-    #[inline]
-    fn second_top(&self) -> Option<usize> {
-        if self.pend.len() >= 2 {
-            Some(self.pend[1])
-        } else if self.pend.len() == 1 {
-            self.t.checked_sub(1)
-        } else if self.t >= 2 {
-            Some(self.t - 2)
-        } else {
-            None
+    /// Collect up to `max_openers` farthest remaining houses with **distinct**
+    /// weight classes within `window` **road positions** of `self.top()`.
+    /// Enforcing road distance `top - p <= window` guarantees no far house in
+    /// `pend` can ever be stranded indefinitely behind the frontier.
+    fn distinct_openers(
+        &self,
+        w: &[u32],
+        max_openers: usize,
+        window: usize,
+        out: &mut [u32; 10],
+    ) -> usize {
+        let Some(top) = self.top() else {
+            return 0;
+        };
+        let min_pos = top.saturating_sub(window as u32);
+        let mut count = 0usize;
+        let mut seen_mask = 0u16;
+        let limit = max_openers.min(10);
+
+        for &p in &self.pend {
+            if p < min_pos || count >= limit {
+                break;
+            }
+            let bit = 1u16 << class(w[p as usize]);
+            if (seen_mask & bit) == 0 {
+                seen_mask |= bit;
+                out[count] = p;
+                count += 1;
+            }
         }
+        let mut x = self.t;
+        while x > min_pos && count < limit {
+            x -= 1;
+            let bit = 1u16 << class(w[x as usize]);
+            if (seen_mask & bit) == 0 {
+                seen_mask |= bit;
+                out[count] = x;
+                count += 1;
+            }
+        }
+        count
     }
 }
 
 struct Child {
-    parent: usize,
-    picks: Vec<usize>,
-    t: usize,
-    pend: Vec<usize>,
+    parent: u32,
+    picks: Vec<u32>,
+    t: u32,
+    pend: Vec<u32>,
     g: u64,
     score: f64,
 }
 
+/// Fill stack-allocated `opts` with up to 10 candidate next houses `<= max_idx`
+/// (one per weight class, farthest first), applying the exact-fill rule.
+#[inline]
+#[allow(clippy::too_many_arguments)]
 fn options(
     ctx: &Ctx,
-    t: usize,
-    pend: &[usize],
-    picks: &[usize],
-    excluded: &[usize],
+    t: u32,
+    pend: &[u32],
+    max_idx: u32,
+    picks: &[u32],
+    excluded: &[u32],
     cap: u32,
-    out: &mut Vec<(usize, u32)>,
-) {
-    out.clear();
-    let used = |p: usize| picks.contains(&p) || excluded.contains(&p);
+    out: &mut [(u32, u32); 10],
+) -> usize {
     let mut found = [NONE; 10];
     for &p in pend {
-        let c = class(ctx.w[p]);
-        if found[c] == NONE && !used(p) {
-            found[c] = p as u32;
+        if p > max_idx {
+            continue;
+        }
+        let c = class(ctx.w[p as usize]);
+        if found[c] == NONE && !picks.contains(&p) && !excluded.contains(&p) {
+            found[c] = p;
         }
     }
+
+    let t_cap = t.min(max_idx + 1) as usize;
+    let mut len = 0usize;
+    let mut any_fillable = false;
+
     for c in 0..10 {
         let w = ctx.class_w[c];
         if w > cap {
@@ -132,49 +203,68 @@ fn options(
         }
         let mut p = found[c];
         if p == NONE {
-            p = ctx.prev[t][c];
-            while p != NONE && used(p as usize) {
+            p = ctx.prev[t_cap][c];
+            while p != NONE && (picks.contains(&p) || excluded.contains(&p)) {
                 p = ctx.prev[p as usize][c];
             }
         }
         if p != NONE {
-            out.push((p as usize, w));
+            if !matches!(cap - w, 1 | 3) {
+                any_fillable = true;
+            }
+            out[len] = (p, w);
+            len += 1;
         }
     }
-    if out.iter().any(|&(_, w)| !matches!(cap - w, 1 | 3)) {
-        out.retain(|&(_, w)| !matches!(cap - w, 1 | 3));
+
+    if any_fillable {
+        let mut write = 0usize;
+        for i in 0..len {
+            let item = out[i];
+            if !matches!(cap - item.1, 1 | 3) {
+                out[write] = item;
+                write += 1;
+            }
+        }
+        len = write;
     }
-    out.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+
+    out[..len].sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    len
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dfs(
     ctx: &Ctx,
     st: &State,
+    max_idx: u32,
     branch: usize,
     max_out: usize,
-    picks: &mut Vec<usize>,
-    excluded: &mut Vec<usize>,
+    picks: &mut Vec<u32>,
+    excluded: &mut Vec<u32>,
     cap: u32,
-    out: &mut Vec<Vec<usize>>,
+    out: &mut Vec<Vec<u32>>,
 ) {
     if out.len() >= max_out {
         return;
     }
-    let mut opts = Vec::with_capacity(10);
-    options(ctx, st.t, &st.pend, picks, excluded, cap, &mut opts);
-    if opts.is_empty() {
+    let mut opts = [(0u32, 0u32); 10];
+    let n_opts = options(ctx, st.t, &st.pend, max_idx, picks, excluded, cap, &mut opts);
+    if n_opts == 0 {
         let mut trip = picks.clone();
         trip.sort_unstable_by(|a, b| b.cmp(a));
         out.push(trip);
         return;
     }
     let mark = excluded.len();
-    for (i, &(p, w)) in opts.iter().take(branch).enumerate() {
+    let take = n_opts.min(branch);
+    for i in 0..take {
+        let (p, w) = opts[i];
         if i > 0 {
             excluded.push(opts[i - 1].0);
         }
         picks.push(p);
-        dfs(ctx, st, branch, max_out, picks, excluded, cap - w, out);
+        dfs(ctx, st, max_idx, branch, max_out, picks, excluded, cap - w, out);
         picks.pop();
         if out.len() >= max_out {
             break;
@@ -183,12 +273,18 @@ fn dfs(
     excluded.truncate(mark);
 }
 
-fn apply_raw(t_in: usize, pend_in: &[usize], picks: &[usize]) -> (usize, Vec<usize>) {
+#[inline]
+fn apply_raw(t_in: u32, pend_in: &[u32], picks: &[u32]) -> (u32, Vec<u32>) {
     let lowest = *picks.last().unwrap();
-    let mut pend: Vec<usize> = pend_in.iter().copied().filter(|p| !picks.contains(p)).collect();
+    let mut pend: Vec<u32> = Vec::with_capacity(pend_in.len() + t_in.saturating_sub(lowest) as usize);
+    for &p in pend_in {
+        if !picks.contains(&p) {
+            pend.push(p);
+        }
+    }
     let mut t = t_in;
     if lowest < t {
-        for x in lowest + 1..t {
+        for x in (lowest + 1)..t {
             if !picks.contains(&x) {
                 pend.push(x);
             }
@@ -204,81 +300,81 @@ fn apply_raw(t_in: usize, pend_in: &[usize], picks: &[usize]) -> (usize, Vec<usi
 }
 
 /// Exact fluid LB of remaining houses above `l`, plus continuous term below `l`.
-fn fluid_heuristic(ctx: &Ctx, t: usize, pend: &[usize], l: usize) -> f64 {
+/// O(`pend.len() + (t - l)`) using span jumps across `pend`.
+#[inline]
+fn fluid_heuristic(ctx: &Ctx, t: u32, pend: &[u32], l: u32) -> f64 {
     let n = ctx.w.len();
-    let rem_total = ctx.pre[t] + pend.iter().map(|&p| u64::from(ctx.w[p])).sum::<u64>();
+    let t_us = t as usize;
+    let l_us = l as usize;
+    let mut pend_w = 0u64;
     let mut h = 0u64;
-    let mut acc = 0u64;
-    let mut pi = 0;
-    let top = pend.first().copied().unwrap_or(t);
-    let mut x = top;
-    while x > t {
-        while pi < pend.len() && pend[pi] >= x {
-            acc += u64::from(ctx.w[pend[pi]]);
-            pi += 1;
-        }
-        h += acc.div_ceil(100);
-        x -= 1;
+
+    // `pend` is sorted descending, all entries > t.
+    // For x in (next_x ..= pend[i]], suffix weight above x is constant = `pend_w`.
+    for (i, &p) in pend.iter().enumerate() {
+        pend_w += u64::from(ctx.w[p as usize]);
+        let next_x = pend.get(i + 1).copied().unwrap_or(t);
+        let span = u64::from(p - next_x);
+        h += span * pend_w.div_ceil(100);
     }
-    if t >= l && l < n {
-        for &below in &ctx.pre[l..=t.min(n - 1)] {
+
+    let rem_total = ctx.pre[t_us] + pend_w;
+    if t_us >= l_us && l_us < n {
+        for &below in &ctx.pre[l_us..=t_us.min(n - 1)] {
             h += (rem_total - below).div_ceil(100);
         }
     }
-    h as f64 + rem_total as f64 * l as f64 / 100.0
+    h as f64 + rem_total as f64 * f64::from(l) / 100.0
 }
 
-/// Frontier balance penalty: captures weight skew & coal depletion invisible to fluid LB.
-fn frontier_penalty(ctx: &Ctx, t: usize, pend: &[usize], cfg: &BalancedBeamConfig) -> f64 {
+/// Optional frontier balance penalty (off by default when weights are 0.0).
+fn frontier_penalty(ctx: &Ctx, t: u32, pend: &[u32], cfg: &BalancedBeamConfig) -> f64 {
     if cfg.lag_weight == 0.0 && cfg.coal_skew_weight == 0.0 && cfg.heavy_skew_weight == 0.0 {
         return 0.0;
     }
+    let t_us = t as usize;
     let mut pen = 0.0;
 
-    // 1. Pending-house lag above frontier `t` (weighted lightly by house weight).
     if cfg.lag_weight != 0.0 && !pend.is_empty() {
         let mut lag_acc = 0.0;
         for &p in pend {
-            let d = (p - t) as f64;
-            let w_fac = if ctx.w[p] == 2 { 0.35 } else { (ctx.w[p] as f64) / 25.0 };
+            let d = f64::from(p - t);
+            let w = ctx.w[p as usize];
+            let w_fac = if w == 2 { 0.35 } else { f64::from(w) / 25.0 };
             lag_acc += d * w_fac;
         }
         pen += cfg.lag_weight * lag_acc;
     }
 
-    // 2. Coal shortage / mod-5 misalignment in the local 40-house frontier band.
     if cfg.coal_skew_weight != 0.0 {
-        let band_lo = t.saturating_sub(40);
-        let mut coal_band = (ctx.cnt[t][0] - ctx.cnt[band_lo][0]) as usize;
+        let band_lo = t_us.saturating_sub(40);
+        let mut coal_band = (ctx.cnt[t_us][0] - ctx.cnt[band_lo][0]) as usize;
         let mut coal_pend = 0usize;
         for &p in pend {
-            if ctx.w[p] == 2 {
+            if ctx.w[p as usize] == 2 {
                 coal_pend += 1;
                 coal_band += 1;
             }
         }
-        // Penalize coal sitting stranded in `pend` (not yet paired into a 5-block)
-        // and local coal drought (< 4 coals in the next 40 houses).
         let mod5_rem = (coal_pend % 5).min(5 - (coal_pend % 5)) as f64;
-        let drought = if coal_band < 4 && t >= 40 { (4 - coal_band) as f64 } else { 0.0 };
+        let drought = if coal_band < 4 && t_us >= 40 { (4 - coal_band) as f64 } else { 0.0 };
         pen += cfg.coal_skew_weight * (mod5_rem + 1.5 * drought);
     }
 
-    // 3. Heavy-item clump vs small fillers in `pend` + next 16 houses below `t`.
     if cfg.heavy_skew_weight != 0.0 {
-        let band_lo = t.saturating_sub(16);
+        let band_lo = t_us.saturating_sub(16);
         let mut heavy = 0i32;
         let mut small = 0i32;
         for c in 7..=9 {
-            heavy += (ctx.cnt[t][c] - ctx.cnt[band_lo][c]) as i32;
+            heavy += (ctx.cnt[t_us][c] - ctx.cnt[band_lo][c]) as i32;
         }
         for c in 0..=2 {
-            small += (ctx.cnt[t][c] - ctx.cnt[band_lo][c]) as i32;
+            small += (ctx.cnt[t_us][c] - ctx.cnt[band_lo][c]) as i32;
         }
         for &p in pend {
-            let c = class(ctx.w[p]);
+            let c = class(ctx.w[p as usize]);
             if c >= 7 {
-                heavy += 2; // stranded heavy houses hurt twice as much
+                heavy += 2;
             } else if c <= 2 {
                 small += 1;
             }
@@ -290,15 +386,13 @@ fn frontier_penalty(ctx: &Ctx, t: usize, pend: &[usize], cfg: &BalancedBeamConfi
     pen
 }
 
-/// Simulate `steps` greedy exact-fill trips from `(t, pend)` and return
-/// `sim_cost + fluid_heuristic(sim_end, l)`.
-fn rollout_score(ctx: &Ctx, t0: usize, pend0: &[usize], g0: u64, steps: usize, l_ref: usize) -> f64 {
+fn rollout_score(ctx: &Ctx, t0: u32, pend0: &[u32], g0: u64, steps: usize, l_ref: u32) -> f64 {
     let mut t = t0;
     let mut pend = pend0.to_vec();
     let mut g = g0;
-    let mut opts = Vec::with_capacity(10);
+    let mut opts = [(0u32, 0u32); 10];
     let mut picks = Vec::with_capacity(12);
-    let empty_excl: [usize; 0] = [];
+    let empty_excl: [u32; 0] = [];
 
     for _ in 0..steps {
         let top = pend.first().copied().or(t.checked_sub(1));
@@ -307,17 +401,18 @@ fn rollout_score(ctx: &Ctx, t0: usize, pend0: &[usize], g0: u64, steps: usize, l
         };
         picks.clear();
         picks.push(start);
-        let mut cap = crate::CAPACITY - ctx.w[start];
+        let mut cap = crate::CAPACITY - ctx.w[start as usize];
         while cap > 0 {
-            options(ctx, t, &pend, &picks, &empty_excl, cap, &mut opts);
-            let Some(&(p, w)) = opts.first() else {
+            let n_opts = options(ctx, t, &pend, start, &picks, &empty_excl, cap, &mut opts);
+            if n_opts == 0 {
                 break;
-            };
+            }
+            let (p, w) = opts[0];
             picks.push(p);
             cap -= w;
         }
         picks.sort_unstable_by(|a, b| b.cmp(a));
-        g += crate::LOAD_MINUTES + start as u64 + 1;
+        g += crate::LOAD_MINUTES + u64::from(start) + 1;
         let (nt, np) = apply_raw(t, &pend, &picks);
         t = nt;
         pend = np;
@@ -326,7 +421,7 @@ fn rollout_score(ctx: &Ctx, t0: usize, pend0: &[usize], g0: u64, steps: usize, l
     g as f64 + fluid_heuristic(ctx, t, &pend, l)
 }
 
-/// Build a plan via parallel inventory-balanced & rollout-guided beam search.
+/// Build a plan via parallel distinct-weight multi-opener beam search.
 /// Returns trips with descending indexes and farthest trip last (ADR-0001).
 pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
     let n = weights.len();
@@ -357,21 +452,23 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
     }
 
     let ctx = Ctx { w: weights, prev, pre, cnt, class_w };
+    let n_openers = cfg.effective_openers();
+    let alt_children = cfg.effective_alt_children();
+    let opener_window = cfg.opener_window.max(n_openers);
 
     let mut nodes: Vec<(u32, u32, u32)> = Vec::new();
     let mut flat: Vec<u32> = Vec::new();
-    let mut beam = vec![State { t: n, pend: Vec::new(), g: 0, node: NONE }];
+    let mut beam = vec![State { t: n as u32, pend: Vec::new(), g: 0, node: NONE }];
 
     while beam.iter().any(|s| s.top().is_some()) {
-        // Parallel expansion across beam states (deterministic per-parent ordering).
         let per_parent: Vec<Vec<Child>> = beam
             .par_iter()
             .enumerate()
             .map(|(pi, st)| {
                 let mut out = Vec::new();
-                let Some(start) = st.top() else {
+                if st.top().is_none() {
                     out.push(Child {
-                        parent: pi,
+                        parent: pi as u32,
                         picks: Vec::new(),
                         t: 0,
                         pend: Vec::new(),
@@ -379,97 +476,86 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
                         score: 0.0,
                     });
                     return out;
-                };
-
-                let mut leafs: Vec<Vec<usize>> = Vec::new();
-                let mut excluded: Vec<usize> = Vec::new();
-                let mut picks = vec![start];
-                dfs(
-                    &ctx,
-                    st,
-                    cfg.branch,
-                    cfg.children,
-                    &mut picks,
-                    &mut excluded,
-                    crate::CAPACITY - weights[start],
-                    &mut leafs,
-                );
-                for picks in leafs.drain(..) {
-                    let (t, pend) = apply_raw(st.t, &st.pend, &picks);
-                    let g = st.g + crate::LOAD_MINUTES + start as u64 + 1;
-                    out.push(Child { parent: pi, picks, t, pend, g, score: 0.0 });
                 }
 
-                // Optional relaxed opener: open at 2nd-farthest remaining house (excluding `start`).
-                if cfg.allow_skip_opener {
-                    if let Some(start2) = st.second_top() {
-                        let skip_cap = (cfg.children / 4).max(2);
-                        excluded.clear();
-                        excluded.push(start);
-                        picks.clear();
-                        picks.push(start2);
-                        dfs(
-                            &ctx,
-                            st,
-                            cfg.branch.min(2),
-                            skip_cap,
-                            &mut picks,
-                            &mut excluded,
-                            crate::CAPACITY - weights[start2],
-                            &mut leafs,
-                        );
-                        for picks in leafs.drain(..) {
-                            let (t, pend) = apply_raw(st.t, &st.pend, &picks);
-                            let g = st.g + crate::LOAD_MINUTES + start2 as u64 + 1;
-                            out.push(Child { parent: pi, picks, t, pend, g, score: 0.0 });
-                        }
+                let mut op_buf = [0u32; 10];
+                let op_cnt = st.distinct_openers(weights, n_openers, opener_window, &mut op_buf);
+
+                let mut leafs: Vec<Vec<u32>> = Vec::new();
+                let mut excluded: Vec<u32> = Vec::new();
+                let mut picks: Vec<u32> = Vec::with_capacity(12);
+
+                for (oi, &opener) in op_buf[..op_cnt].iter().enumerate() {
+                    leafs.clear();
+                    excluded.clear();
+                    picks.clear();
+                    picks.push(opener);
+                    let (br, max_c) = if oi == 0 {
+                        (cfg.branch, cfg.children)
+                    } else {
+                        (cfg.branch.min(2), alt_children)
+                    };
+                    // Restrict picks to `<= opener` so `opener` is strictly `i_max`
+                    // and different openers never generate duplicate house sets.
+                    dfs(
+                        &ctx,
+                        st,
+                        opener,
+                        br,
+                        max_c,
+                        &mut picks,
+                        &mut excluded,
+                        crate::CAPACITY - weights[opener as usize],
+                        &mut leafs,
+                    );
+                    let trip_g = st.g + crate::LOAD_MINUTES + u64::from(opener) + 1;
+                    for trip in leafs.drain(..) {
+                        let (t, pend) = apply_raw(st.t, &st.pend, &trip);
+                        out.push(Child {
+                            parent: pi as u32,
+                            picks: trip,
+                            t,
+                            pend,
+                            g: trip_g,
+                            score: 0.0,
+                        });
                     }
                 }
                 out
             })
             .collect();
 
-        let total_children: usize = per_parent.iter().map(|v| v.len()).sum();
+        let total_children: usize = per_parent.iter().map(Vec::len).sum();
         let mut children = Vec::with_capacity(total_children);
         for v in per_parent {
             children.extend(v);
         }
 
-        // Dedup by remaining house set, keeping lowest `g` (tie-broken deterministically by order).
-        let mut best_idx: HashMap<(usize, Vec<usize>), usize> = HashMap::with_capacity(children.len());
-        let mut keep = vec![true; children.len()];
-        for (i, c) in children.iter().enumerate() {
-            let key = (c.t, c.pend.clone());
-            match best_idx.get(&key) {
-                Some(&j) if children[j].g <= c.g => keep[i] = false,
-                Some(&j) => {
-                    keep[j] = false;
-                    best_idx.insert(key, i);
-                }
-                None => {
-                    best_idx.insert(key, i);
-                }
-            }
-        }
-        let mut children: Vec<Child> =
-            children.into_iter().zip(keep).filter(|(_, k)| *k).map(|(c, _)| c).collect();
+        // Zero-clone deduplication by `(t, pend)`, keeping minimum `g` deterministically.
+        children.par_sort_unstable_by(|a, b| {
+            a.t.cmp(&b.t)
+                .then_with(|| a.pend.cmp(&b.pend))
+                .then_with(|| a.g.cmp(&b.g))
+                .then_with(|| a.parent.cmp(&b.parent))
+        });
+        children.dedup_by(|b, a| a.t == b.t && a.pend == b.pend);
 
         if children.len() > cfg.width {
             let l = children.iter().map(|c| c.t).min().unwrap();
-            // Parallel analytic scoring.
             children.par_iter_mut().for_each(|c| {
                 let h = fluid_heuristic(&ctx, c.t, &c.pend, l);
                 let pen = frontier_penalty(&ctx, c.t, &c.pend, &cfg);
                 c.score = c.g as f64 + h + pen;
             });
-            children.sort_by(|a, b| {
+            children.par_sort_unstable_by(|a, b| {
                 a.score
                     .total_cmp(&b.score)
-                    .then_with(|| a.g.cmp(&b.g))
-                    .then_with(|| a.t.cmp(&b.t))
+                    .then_with(|| a.pend.len().cmp(&b.pend.len()))
+                    .then_with(|| b.t.cmp(&a.t))
+                    .then_with(|| b.g.cmp(&a.g))
+                    .then_with(|| a.pend.cmp(&b.pend))
             });
 
-            // Optional short greedy rollout re-ranking on the top candidates.
             if cfg.rollout_trips > 0 {
                 let r_top = if cfg.rollout_top > 0 {
                     cfg.rollout_top.min(children.len())
@@ -477,17 +563,23 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
                     (cfg.width * 3).min(children.len())
                 };
                 children.truncate(r_top);
-                let l_roll = children.iter().map(|c| c.t).min().unwrap().saturating_sub(cfg.rollout_trips * 8);
+                let l_roll = children
+                    .iter()
+                    .map(|c| c.t)
+                    .min()
+                    .unwrap()
+                    .saturating_sub((cfg.rollout_trips * 8) as u32);
                 children.par_iter_mut().for_each(|c| {
                     let rs = rollout_score(&ctx, c.t, &c.pend, c.g, cfg.rollout_trips, l_roll);
                     let pen = frontier_penalty(&ctx, c.t, &c.pend, &cfg);
                     c.score = rs + pen;
                 });
-                children.sort_by(|a, b| {
+                children.par_sort_unstable_by(|a, b| {
                     a.score
                         .total_cmp(&b.score)
                         .then_with(|| a.g.cmp(&b.g))
                         .then_with(|| a.t.cmp(&b.t))
+                        .then_with(|| a.pend.cmp(&b.pend))
                 });
             }
             children.truncate(cfg.width);
@@ -497,11 +589,11 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
             .into_iter()
             .map(|c| {
                 if c.picks.is_empty() {
-                    return beam[c.parent].clone();
+                    return beam[c.parent as usize].clone();
                 }
                 let start = flat.len() as u32;
-                flat.extend(c.picks.iter().map(|&p| p as u32));
-                nodes.push((beam[c.parent].node, start, c.picks.len() as u32));
+                flat.extend_from_slice(&c.picks);
+                nodes.push((beam[c.parent as usize].node, start, c.picks.len() as u32));
                 State { t: c.t, pend: c.pend, g: c.g, node: (nodes.len() - 1) as u32 }
             })
             .collect();
@@ -520,7 +612,6 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
         plan.push(trip);
         node = parent;
     }
-    // Ensure ADR-0001: farthest trip last (needed especially when allow_skip_opener is true).
     plan.sort_by_key(|t| t[0]);
     plan
 }
@@ -565,29 +656,30 @@ mod tests {
     }
 
     #[test]
-    fn balanced_and_rollout_configs_are_valid_and_adr0001() {
+    fn multi_opener_and_rollout_configs_are_valid_and_adr0001() {
         let configs = [
             BalancedBeamConfig {
                 width: 8,
                 branch: 2,
                 children: 12,
-                allow_skip_opener: true,
-                lag_weight: 0.05,
-                coal_skew_weight: 0.5,
-                heavy_skew_weight: 0.25,
-                rollout_trips: 0,
-                rollout_top: 0,
+                openers: 3,
+                opener_window: 10,
+                alt_children: 6,
+                ..Default::default()
             },
             BalancedBeamConfig {
                 width: 6,
                 branch: 2,
                 children: 8,
-                allow_skip_opener: true,
+                openers: 4,
+                opener_window: 12,
+                alt_children: 4,
                 lag_weight: 0.02,
                 coal_skew_weight: 0.3,
                 heavy_skew_weight: 0.1,
                 rollout_trips: 2,
                 rollout_top: 12,
+                ..Default::default()
             },
         ];
         let mut rng = Lcg(77);
