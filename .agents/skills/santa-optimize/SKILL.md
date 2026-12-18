@@ -14,32 +14,18 @@ pushing `docs/santas_list.txt` below the current `origin/main` baseline.
 
 ## Hard Rules
 
-1. **Preserve baselines**: Keep `src/solve.rs` (`Fill::Exact`), `src/beam.rs`,
-   `src/repack.rs`, `src/improve.rs`, and `src/check.rs` core validation intact.
-   Add new strategies as separate modules/binaries or opt-in flags.
+1. **Preserve baselines**: Keep `Fill::Exact` in `src/solve.rs` and the
+   validation in `src/check.rs` unchanged; other passes change only through their
+   tickets. Add new strategies as separate modules/binaries or opt-in flags.
 2. **ADR-0001 output invariants**: Keep house indexes descending inside every
    trip and list the farthest trip last.
 3. **Judge is `check`**: Only plans reported `VALID` by
    `./target/release/check docs/santas_list.txt <plan.json>` count.
 4. **Never auto-overwrite `nick_twyman_solution.json`**: Write all experiments
    under git-ignored `candidates/`.
-5. **Cross-machine coordination (`map.md`)**: `origin/main` is the source of
-   truth for ticket claims and the baseline:
-   - **Claiming a ticket**: `git pull` -> set `Status: claimed (<machine>)` ->
-     commit & push immediately. On push rejection, pull and pick another ticket
-     if already claimed.
-   - **Integrator & PRs**: The integrator (**Bauhaus**) is the only session that
-     merges into `main` and promotes baselines. Push work to `opt/<NN>-<slug>`
-     branches and open a PR into `main` titled `<NN>: <ticket title>`, prefixing
-     all PR descriptions and comments with `[<machine>]` (e.g. `[Braveheart]`).
-   - **Contender plans**: If a plan is VALID and strictly beats the Baseline
-     table on `origin/main`, write it compactly on one line (~2 MB) and commit
-     it on your `opt/*` branch as `candidates/<NN>-<slug>.json` via `git add -f`.
-   - **Notes & checking in**: Append cross-ticket findings to
-     `.scratch/optimization/notes/<machine>.md` and push immediately. Pull and
-     check other machines' notes + open PR comments before starting/finishing
-     steps. Stage files explicitly by path (`git add <paths>`); never commit
-     worktrees, `target/`, `.venv/`, or non-contender `candidates/`.
+5. **Cross-machine coordination**: Follow the Working rules in
+   `.scratch/optimization/map.md` (single source of truth for ticket claims,
+   integrator/PR flow, comment signing, contender plans, notes, and staging).
 
 ## Optimization Loop
 
@@ -87,16 +73,20 @@ python3 .agents/skills/santa-optimize/scripts/eval_candidate.py \
 
 Every run logs to `candidates/experiments.tsv` (git-ignored).
 
-### 5. Exact Solver Probing (Optional)
-Use the local Python 3.12 solver environment (`tools/solvers/.venv/bin/python`)
-for exact slice-OPT headroom measurements or wide/straddling MILP/CP-SAT repacks:
+### 5. Exact Solver Probing (Optional — requires Ticket 08 / PR #3)
+Once `tools/solvers/exact_window.py` (Ticket 08) is present and its optional
+`uv` Python 3.12 environment is set up (`tools/solvers/README.md`), you can run
+window headroom probes or MILP/CP-SAT repacks:
 
 ```bash
 tools/solvers/.venv/bin/python tools/solvers/exact_window.py slice-opt \
-  --manifest docs/santas_list.txt --plan nick_twyman_solution.json --slices 3 --len 140
+  --manifest docs/santas_list.txt --plan nick_twyman_solution.json \
+  --mode hotspots --trips 30 --slices 5
 ```
 
-### 6. Parallel Evolutionary Tournament (`run_workflow`)
-To fan out multiple algorithmic hypotheses across isolated `share` workspaces,
-invoke `run_workflow` with
-[evolve_workflow.py](./scripts/evolve_workflow.py).
+### 6. Parallel Evolutionary Tournament (Antigravity-only)
+`scripts/evolve_workflow.py` is **Antigravity-only** (it relies on Antigravity's
+`run_workflow` tool and ephemeral `share` workspaces, which are not available in
+Claude Code sessions). In Antigravity, invoke `run_workflow` with
+[evolve_workflow.py](./scripts/evolve_workflow.py) to fan out parallel
+algorithmic hypotheses.
