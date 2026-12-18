@@ -61,6 +61,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-18: local search (04): exact re-pack of sliding windows of 8–16 trips saves 115,052 min (→ 10,245,624,657, gap 48,811); two-trip swaps/annealing save ≤ 11k. See [04](issues/04-local-search-pass.md).
 - 2026-12-18: tickets 01–04 merged into `main`; the chain beam → `improve` windows → `repack_windows` 20 reaches 10,245,624,017, promoted as `baseline-v2` ([05](issues/05-combine-winners.md)). Duplicate window re-packers are left for [07](issues/07-unify-window-repack.md).
 - 2026-12-18: ticket 10's straddle LNS (PR #1, Braveheart) takes `baseline-v2` to 10,245,623,824 (−193), promoted as `baseline-v3`.
+- 2026-12-18: ticket 07: the two window re-packers are merged into one, `repack::repack_windows`, run as `improve … window=`. It combines 04's driver (step-1 sweeps to convergence, several sizes, threads) with 02's search, which found at least as much as 04's on every window tested, 3–4× faster. From the beam plan, `window=8,12,16,20,24 states=500000 threads=10` reaches 10,245,623,781 VALID in 12 min (−236 vs `baseline-v2`; plan `candidates/07-unified.json`, not yet promoted) ([07](issues/07-unify-window-repack.md)).
 
 ## Fog
 

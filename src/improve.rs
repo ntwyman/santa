@@ -9,11 +9,10 @@
 //!   relocation and swap. Partners are the owners of houses within `radius`
 //!   indexes of a trip's farthest house. Run as strict descent, with
 //!   equal-cost "sideways" rounds, or as simulated annealing.
-//! - **Window re-pack** (`window_descent`): take `k` trips that are
-//!   consecutive by farthest house, and re-pack all their houses exactly
-//!   into at most `k` trips by branch and bound (`repack_bb`). Slide the
-//!   window along the road until nothing improves. This is the move that
-//!   pays: on the real list, pair moves alone find nothing from the baseline
+//! - **Window re-pack** ([`crate::repack::repack_windows`]): take `k` trips
+//!   that are consecutive by farthest house, and re-pack all their houses
+//!   by exact search. Slide the window along the road until nothing
+//!   improves. This is the move that pays: on the real list, pair moves alone find nothing from the baseline
 //!   and about 10k minutes with sideways moves or annealing, while windows of
 //!   8-16 trips save over 100k.
 //!
@@ -21,6 +20,7 @@
 //! accept moves that lower the total. [`improve`] never returns a plan that
 //! scores worse than its input.
 
+use crate::repack::{WindowOptions, repack_windows};
 use crate::{CAPACITY, LOAD_MINUTES, Plan};
 use std::collections::VecDeque;
 
@@ -47,8 +47,8 @@ pub struct Options {
     /// Window sizes (trips per window) for exact window re-packing, run in
     /// this order, each to convergence. Empty = off.
     pub windows: Vec<usize>,
-    /// Search-step cap per window; windows that need more are left alone.
-    pub window_states: usize,
+    /// Search-node budget per window (see [`WindowOptions::node_limit`]).
+    pub window_states: u64,
     /// Threads for window re-packing.
     pub threads: usize,
 }
@@ -359,21 +359,21 @@ pub fn improve(weights: &[u32], plan: Plan, opts: Options) -> (Plan, Stats) {
     let mut stats = Stats::default();
     descend(&mut st, opts.radius, &mut stats);
     for &k in &opts.windows {
-        let (trips, saved, moves) = window_descent(
-            weights,
-            std::mem::take(&mut st.trips),
-            k,
-            opts.window_states,
-            opts.threads,
-            opts.verbose,
-        );
+        let window_opts = WindowOptions {
+            sizes: vec![k],
+            node_limit: opts.window_states,
+            threads: opts.threads,
+            verbose: opts.verbose,
+        };
+        let trips: Plan = std::mem::take(&mut st.trips).into_iter().filter(|t| !t.is_empty()).collect();
+        let (trips, saved, moves) = repack_windows(weights, trips, &window_opts);
         st = State::new(weights, trips);
         stats.window_saving += saved;
         stats.window_moves += moves;
         descend(&mut st, opts.radius, &mut stats);
         if opts.verbose {
             eprintln!(
-                "window {k}: saved {saved}, total now {}",
+                "after window {k} + pair descent: total {}",
                 score_trips(&st.trips)
             );
         }
@@ -416,481 +416,6 @@ pub fn improve(weights: &[u32], plan: Plan, opts: Options) -> (Plan, Stats) {
         }
     }
     (st.into_plan(), stats)
-}
-
-/// Exact re-pack of a few trips' houses into at most `k` trips, minimising
-/// the sum of trip times, looking only for plans cheaper than `bound`.
-/// `items` are (index, weight), farthest first. Returns the optimal cost and,
-/// per item, the trip it goes in, or `None` if nothing beats `bound` (or the
-/// search exceeds `max_nodes` steps).
-///
-/// A trip's time is fixed by its farthest house, its **opener**. So the
-/// search enumerates opener sets cheaper than `bound`, cheapest first, and
-/// returns the first one whose remaining houses can be packed so that each
-/// rides with an opener that is farther out.
-pub fn repack_exact(
-    items: &[(usize, u32)],
-    k: usize,
-    bound: u64,
-    max_nodes: usize,
-) -> Option<(u64, Vec<usize>)> {
-    let n = items.len();
-    if n == 0 || k == 0 {
-        return None;
-    }
-    let total: u32 = items.iter().map(|p| p.1).sum();
-    let mut prefix = vec![0u32; n + 1];
-    for j in 0..n {
-        prefix[j + 1] = prefix[j] + items[j].1;
-    }
-    // Cheapest possible cost of adding `m` more openers chosen from items
-    // after position j: the last m items (nearest houses).
-    let tail_cost = |j: usize, m: usize| -> Option<u64> {
-        if n - j - 1 < m {
-            return None;
-        }
-        Some(items[n - m..].iter().map(|p| trip_cost(p.0)).sum())
-    };
-    // 1. Opener sets cheaper than `bound`, with item 0 always an opener.
-    let mut sets: Vec<(u64, Vec<usize>)> = Vec::new();
-    let mut nodes = 0usize;
-    #[allow(clippy::too_many_arguments)]
-    fn openers(
-        items: &[(usize, u32)],
-        prefix: &[u32],
-        total: u32,
-        k: usize,
-        bound: u64,
-        j: usize,
-        cur: &mut Vec<usize>,
-        cost: u64,
-        out: &mut Vec<(u64, Vec<usize>)>,
-        nodes: &mut usize,
-        max_nodes: usize,
-        tail_cost: &dyn Fn(usize, usize) -> Option<u64>,
-    ) -> bool {
-        *nodes += 1;
-        if *nodes > max_nodes {
-            return false;
-        }
-        let cap = CAPACITY * cur.len() as u32;
-        if total <= cap {
-            out.push((cost, cur.clone()));
-        }
-        if cur.len() == k {
-            return true;
-        }
-        // Houses needing more trips than we have.
-        let need = (total.saturating_sub(cap)).div_ceil(CAPACITY) as usize;
-        if cur.len() + need > k {
-            return true;
-        }
-        match tail_cost(j, need.max(1)) {
-            Some(t) if cost + t < bound => {}
-            _ => return true,
-        }
-        for o in j + 1..items.len() {
-            // Everything before opener `o` must fit in the trips already open.
-            if prefix[o] > cap {
-                break;
-            }
-            let c = cost + trip_cost(items[o].0);
-            if c >= bound {
-                continue;
-            }
-            cur.push(o);
-            let ok = openers(
-                items, prefix, total, k, bound, o, cur, c, out, nodes, max_nodes, tail_cost,
-            );
-            cur.pop();
-            if !ok {
-                return false;
-            }
-        }
-        true
-    }
-    let first = trip_cost(items[0].0);
-    if first >= bound {
-        return None;
-    }
-    if !openers(
-        items,
-        &prefix,
-        total,
-        k,
-        bound,
-        0,
-        &mut vec![0],
-        first,
-        &mut sets,
-        &mut nodes,
-        max_nodes,
-        &tail_cost,
-    ) {
-        return None;
-    }
-    sets.sort_by_key(|s| s.0);
-    // 2. First opener set whose other houses can be packed.
-    for (cost, set) in sets {
-        let mut is_opener = vec![usize::MAX; n];
-        for (t, &o) in set.iter().enumerate() {
-            is_opener[o] = t;
-        }
-        let mut caps = vec![0u32; set.len()];
-        let mut assign = vec![0usize; n];
-        let mut failed = std::collections::HashSet::new();
-        let mut budget = max_nodes;
-        if pack(
-            items,
-            &prefix,
-            &set,
-            &is_opener,
-            0,
-            0,
-            &mut caps,
-            &mut assign,
-            &mut failed,
-            &mut budget,
-        ) {
-            return Some((cost, assign));
-        }
-        if budget == 0 {
-            return None;
-        }
-    }
-    None
-}
-
-/// Depth-first packing with fixed openers. `opened` trips are open; `caps`
-/// holds their free capacity. Failed states are memoised by (item, sorted
-/// caps).
-#[allow(clippy::too_many_arguments)]
-fn pack(
-    items: &[(usize, u32)],
-    prefix: &[u32],
-    set: &[usize],
-    is_opener: &[usize],
-    j: usize,
-    opened: usize,
-    caps: &mut Vec<u32>,
-    assign: &mut Vec<usize>,
-    failed: &mut std::collections::HashSet<(usize, Vec<u32>)>,
-    budget: &mut usize,
-) -> bool {
-    if j == items.len() {
-        return true;
-    }
-    if *budget == 0 {
-        return false;
-    }
-    *budget -= 1;
-    let w = items[j].1;
-    if is_opener[j] != usize::MAX {
-        let t = is_opener[j];
-        caps[t] = CAPACITY - w;
-        assign[j] = t;
-        let ok = pack(
-            items,
-            prefix,
-            set,
-            is_opener,
-            j + 1,
-            opened + 1,
-            caps,
-            assign,
-            failed,
-            budget,
-        );
-        caps[t] = 0;
-        return ok;
-    }
-    // Remaining weight must fit in open trips plus trips still to open.
-    let rest = prefix[items.len()] - prefix[j];
-    let free: u32 = caps[..opened].iter().sum::<u32>() + CAPACITY * (set.len() - opened) as u32;
-    if rest > free {
-        return false;
-    }
-    let mut key_caps = caps[..opened].to_vec();
-    key_caps.sort_unstable();
-    let key = (j, key_caps);
-    if failed.contains(&key) {
-        return false;
-    }
-    let mut tried = 0u128;
-    for t in 0..opened {
-        let c = caps[t];
-        if c >= w && tried >> c & 1 == 0 {
-            tried |= 1 << c;
-            caps[t] -= w;
-            assign[j] = t;
-            if pack(
-                items,
-                prefix,
-                set,
-                is_opener,
-                j + 1,
-                opened,
-                caps,
-                assign,
-                failed,
-                budget,
-            ) {
-                return true;
-            }
-            caps[t] += w;
-        }
-    }
-    failed.insert(key);
-    false
-}
-
-/// Branch-and-bound version of [`repack_exact`]: same contract, but it
-/// decides opener-or-join house by house and prunes with a fluid lower bound
-/// on the openers still needed. Failed states are memoised with the budget
-/// they failed under.
-pub fn repack_bb(
-    items: &[(usize, u32)],
-    k: usize,
-    bound: u64,
-    max_nodes: usize,
-) -> Option<(u64, Vec<usize>)> {
-    use std::collections::HashMap;
-    let n = items.len();
-    if n == 0 || k == 0 || trip_cost(items[0].0) >= bound {
-        return None;
-    }
-    // min_after[j]: lightest weight among items[j..].
-    let mut min_after = vec![u32::MAX; n + 1];
-    for j in (0..n).rev() {
-        min_after[j] = min_after[j + 1].min(items[j].1);
-    }
-    struct Bb<'i> {
-        items: &'i [(usize, u32)],
-        k: usize,
-        min_after: Vec<u32>,
-        best: u64,
-        best_assign: Option<Vec<usize>>,
-        assign: Vec<usize>,
-        caps: Vec<u32>,
-        failed: HashMap<(usize, Vec<u32>), u64>,
-        nodes: usize,
-        max_nodes: usize,
-    }
-    impl Bb<'_> {
-        /// Least cost of openers still needed from items[j..], given free
-        /// capacity `free` in open trips and `left` trips still openable.
-        /// None if infeasible.
-        fn lower(&self, j: usize, free: u32, left: usize) -> Option<u64> {
-            let (mut need, mut lb, mut acc) = (0usize, 0u64, 0u32);
-            for jj in j..self.items.len() {
-                acc += self.items[jj].1;
-                // Openers needed among items[j..=jj].
-                let r = acc.saturating_sub(free).div_ceil(CAPACITY) as usize;
-                while need < r {
-                    need += 1;
-                    if need > left {
-                        return None;
-                    }
-                    lb += trip_cost(self.items[jj].0);
-                }
-            }
-            Some(lb)
-        }
-        fn dfs(&mut self, j: usize, cost: u64) {
-            if j == self.items.len() {
-                if cost < self.best {
-                    self.best = cost;
-                    self.best_assign = Some(self.assign.clone());
-                }
-                return;
-            }
-            self.nodes += 1;
-            if self.nodes > self.max_nodes {
-                return;
-            }
-            let free: u32 = self.caps.iter().sum();
-            let left = self.k - self.caps.len();
-            let Some(lb) = self.lower(j, free, left) else {
-                return;
-            };
-            if cost + lb >= self.best {
-                return;
-            }
-            let budget = self.best - cost;
-            let mut key_caps: Vec<u32> = self
-                .caps
-                .iter()
-                .map(|&c| if c < self.min_after[j] { 0 } else { c })
-                .collect();
-            key_caps.sort_unstable();
-            let key = (j, key_caps);
-            if self.failed.get(&key).is_some_and(|&b| budget <= b) {
-                return;
-            }
-            let best_before = self.best;
-            let (idx, w) = self.items[j];
-            // Join an open trip: fullest first, one per distinct capacity.
-            let mut order: Vec<usize> = (0..self.caps.len())
-                .filter(|&t| self.caps[t] >= w)
-                .collect();
-            order.sort_unstable_by_key(|&t| self.caps[t]);
-            order.dedup_by_key(|t| self.caps[*t]);
-            for t in order {
-                self.caps[t] -= w;
-                self.assign[j] = t;
-                self.dfs(j + 1, cost);
-                self.caps[t] += w;
-            }
-            if left > 0 && cost + trip_cost(idx) < self.best {
-                self.caps.push(CAPACITY - w);
-                self.assign[j] = self.caps.len() - 1;
-                self.dfs(j + 1, cost + trip_cost(idx));
-                self.caps.pop();
-            }
-            if self.best == best_before && self.nodes <= self.max_nodes {
-                self.failed.insert(key, budget);
-            }
-        }
-    }
-    let mut bb = Bb {
-        items,
-        k,
-        min_after,
-        best: bound,
-        best_assign: None,
-        assign: vec![0; n],
-        caps: Vec::new(),
-        failed: HashMap::new(),
-        nodes: 0,
-        max_nodes,
-    };
-    bb.caps.push(CAPACITY - items[0].1);
-    bb.dfs(1, trip_cost(items[0].0));
-    if bb.nodes > max_nodes {
-        // Out of budget: still return any improvement found.
-        return bb.best_assign.map(|a| (bb.best, a));
-    }
-    bb.best_assign.map(|a| (bb.best, a))
-}
-
-/// Content hash of a trip (houses sorted descending).
-fn trip_hash(trip: &[usize]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    trip.hash(&mut h);
-    h.finish()
-}
-
-/// Window descent on one stretch of trips: slide a window of `k` trips
-/// (consecutive by farthest house) and re-pack each window exactly, sweeping
-/// until a sweep finds nothing. `failed` remembers windows (by content) that
-/// could not be improved. Returns (minutes saved, windows improved).
-fn window_chunk(
-    w: &[u32],
-    trips: &mut Vec<Vec<usize>>,
-    k: usize,
-    max_nodes: usize,
-    failed: &mut std::collections::HashSet<u64>,
-) -> (u64, u64) {
-    let (mut saved, mut moves) = (0, 0);
-    loop {
-        trips.retain(|t| !t.is_empty());
-        for t in trips.iter_mut() {
-            t.sort_unstable_by(|a, b| b.cmp(a));
-        }
-        trips.sort_unstable_by_key(|t| std::cmp::Reverse(t[0]));
-        let mut hashes: Vec<u64> = trips.iter().map(|t| trip_hash(t)).collect();
-        let mut sweep = 0;
-        for i in 0..trips.len().saturating_sub(k - 1) {
-            let win: Vec<usize> = (i..i + k).filter(|&t| !trips[t].is_empty()).collect();
-            let sig = win
-                .iter()
-                .fold(k as u64, |acc, &t| acc.rotate_left(17) ^ hashes[t]);
-            if failed.contains(&sig) {
-                continue;
-            }
-            let old: u64 = win.iter().map(|&t| trip_cost(trips[t][0])).sum();
-            let mut items: Vec<(usize, u32)> = win
-                .iter()
-                .flat_map(|&t| trips[t].iter().map(|&h| (h, w[h])))
-                .collect();
-            items.sort_unstable_by(|x, y| y.0.cmp(&x.0));
-            let Some((cost, assign)) = repack_bb(&items, win.len(), old, max_nodes) else {
-                failed.insert(sig);
-                continue;
-            };
-            let mut new_trips = vec![Vec::new(); win.len()];
-            for (j, &t) in assign.iter().enumerate() {
-                new_trips[t].push(items[j].0);
-            }
-            for (&slot, houses) in win.iter().zip(new_trips) {
-                hashes[slot] = trip_hash(&houses);
-                trips[slot] = houses;
-            }
-            moves += 1;
-            sweep += old - cost;
-        }
-        saved += sweep;
-        if sweep == 0 {
-            return (saved, moves);
-        }
-    }
-}
-
-/// Large-neighbourhood descent with exact window re-packs, run in parallel:
-/// trips are sorted by farthest house and cut into `threads` stretches, each
-/// improved independently; the cuts alternate between two offsets so windows
-/// straddling a cut get their turn. Stops when a round at each offset saves
-/// nothing. Returns (minutes saved, windows improved).
-fn window_descent(
-    w: &[u32],
-    trips: Vec<Vec<usize>>,
-    k: usize,
-    max_nodes: usize,
-    threads: usize,
-    verbose: bool,
-) -> (Vec<Vec<usize>>, u64, u64) {
-    use std::collections::HashSet;
-    let k = k.max(2);
-    let threads = threads.max(1);
-    let mut trips: Vec<Vec<usize>> = trips.into_iter().filter(|t| !t.is_empty()).collect();
-    let mut failed: Vec<HashSet<u64>> = vec![HashSet::new(); threads + 1];
-    let (mut saved, mut moves, mut idle_rounds, mut round) = (0, 0, 0, 0);
-    while idle_rounds < 2 {
-        for t in trips.iter_mut() {
-            t.sort_unstable_by(|a, b| b.cmp(a));
-        }
-        trips.sort_unstable_by_key(|t| std::cmp::Reverse(t[0]));
-        let chunk = trips.len().div_ceil(threads).max(k);
-        let offset = if round % 2 == 1 { chunk / 2 } else { 0 };
-        let mut pieces: Vec<Vec<Vec<usize>>> = Vec::new();
-        let mut rest = std::mem::take(&mut trips);
-        let mut tail = rest.split_off(offset.min(rest.len()));
-        pieces.push(rest);
-        while !tail.is_empty() {
-            let next = tail.split_off(chunk.min(tail.len()));
-            pieces.push(tail);
-            tail = next;
-        }
-        let results: Vec<(u64, u64)> = std::thread::scope(|sc| {
-            let handles: Vec<_> = pieces
-                .iter_mut()
-                .zip(failed.iter_mut())
-                .map(|(piece, fail)| sc.spawn(move || window_chunk(w, piece, k, max_nodes, fail)))
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        let round_saved: u64 = results.iter().map(|r| r.0).sum();
-        moves += results.iter().map(|r| r.1).sum::<u64>();
-        saved += round_saved;
-        trips = pieces.into_iter().flatten().collect();
-        if verbose {
-            eprintln!("  window {k} round {round}: saved {round_saved}");
-        }
-        idle_rounds = if round_saved == 0 { idle_rounds + 1 } else { 0 };
-        round += 1;
-    }
-    (trips, saved, moves)
 }
 
 fn score_trips(trips: &[Vec<usize>]) -> u64 {
@@ -1047,73 +572,6 @@ mod tests {
             validate(&w, &after).unwrap();
             assert_shape(&after);
             assert!(score(&after) <= before);
-        }
-    }
-
-    /// Optimal cost by brute force over every assignment of items to k trips.
-    fn brute(items: &[(usize, u32)], k: usize) -> Option<u64> {
-        let n = items.len();
-        let mut best = None;
-        let mut a = vec![0usize; n];
-        loop {
-            let mut load = vec![0u32; k];
-            let mut top = vec![None; k];
-            for (j, &t) in a.iter().enumerate() {
-                load[t] += items[j].1;
-                top[t] = top[t].max(Some(items[j].0));
-            }
-            if load.iter().all(|&l| l <= CAPACITY) {
-                let c: u64 = top.iter().flatten().map(|&i| trip_cost(i)).sum();
-                best = Some(best.map_or(c, |b: u64| b.min(c)));
-            }
-            let mut j = 0;
-            while j < n && a[j] == k - 1 {
-                a[j] = 0;
-                j += 1;
-            }
-            if j == n {
-                return best;
-            }
-            a[j] += 1;
-        }
-    }
-
-    fn check_assignment(items: &[(usize, u32)], assign: &[usize], cost: u64) {
-        let k = assign.iter().max().unwrap() + 1;
-        let mut load = vec![0u32; k];
-        let mut top = vec![None; k];
-        for (j, &t) in assign.iter().enumerate() {
-            load[t] += items[j].1;
-            top[t] = top[t].max(Some(items[j].0));
-        }
-        assert!(load.iter().all(|&l| l <= CAPACITY));
-        assert_eq!(
-            top.iter().flatten().map(|&i| trip_cost(i)).sum::<u64>(),
-            cost
-        );
-    }
-
-    #[test]
-    fn exact_repacks_match_brute_force() {
-        let mut rng = Lcg(11);
-        let weights = [2u32, 5, 10, 15, 20, 25, 30, 35, 40, 45];
-        for _ in 0..400 {
-            let n = 1 + (rng.next() % 8) as usize;
-            let k = 1 + (rng.next() % 3) as usize;
-            let mut items: Vec<(usize, u32)> = (0..n)
-                .map(|j| (n - j, weights[(rng.next() % 10) as usize]))
-                .collect();
-            items.sort_by(|a, b| b.0.cmp(&a.0));
-            let opt = brute(&items, k);
-            for f in [repack_exact, repack_bb] {
-                let got = f(&items, k, u64::MAX, usize::MAX);
-                assert_eq!(got.as_ref().map(|g| g.0), opt, "{items:?} k={k}");
-                if let Some((c, a)) = got {
-                    check_assignment(&items, &a, c);
-                    // Nothing strictly cheaper than the optimum exists.
-                    assert!(f(&items, k, c, usize::MAX).is_none());
-                }
-            }
         }
     }
 

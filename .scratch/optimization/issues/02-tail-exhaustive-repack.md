@@ -75,4 +75,6 @@ cargo build --release
 # tail only: ./target/release/repack docs/santas_list.txt candidates/baseline.json out.json 190
 ```
 
+**Note (ticket 07):** the `repack_windows` binary has been removed. Its search now runs inside `improve … window=…` (see [07](07-unify-window-repack.md)). To run the commands above as written, check out tag `baseline-v2`.
+
 Ideas not tried: a tighter bound inside the search (ticket 01's bin-packing count per position) would let windows of 30+ trips finish; windows could run in parallel threads (they are independent when they don't overlap); and the pass could be chained after ticket 03/04's output.

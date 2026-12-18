@@ -1,6 +1,9 @@
 //! Usage: improve <manifest.txt> <plan.json> <output.json> [key=value ...]
-//! Runs the pair re-split improvement pass on an existing plan.
-//! Keys: radius, sideways, seed, moves, t0, t1 (see `santa::improve::Options`).
+//! Runs the improvement pass on an existing plan: pair re-splits, and with
+//! `window=` the exact window re-pack (the one window re-pack binary).
+//! Keys: radius, sideways, seed, moves, t0, t1, window (comma-separated
+//! sizes), states (node budget per window), threads (see
+//! `santa::improve::Options` and `santa::repack::repack_windows`).
 use santa::improve::{Options, improve};
 use std::{env, fs, io::BufWriter, process::ExitCode, time::Instant};
 
@@ -8,7 +11,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
     if args.len() < 4 {
         eprintln!(
-            "usage: improve <manifest.txt> <plan.json> <output.json> [radius=N sideways=N seed=N moves=N t0=F t1=F]"
+            "usage: improve <manifest.txt> <plan.json> <output.json> [radius=N sideways=N seed=N moves=N t0=F t1=F window=N,N.. states=N threads=N]"
         );
         return ExitCode::from(2);
     }

@@ -7,6 +7,13 @@
 //! the pass only swaps in the new trips when they are strictly cheaper, so
 //! it never makes a plan worse.
 //!
+//! Two passes use it: [`repack_tail`] (one set: the trips near the
+//! workshop) and [`repack_windows`], the window re-pack, which slides a
+//! window of consecutive trips over the whole road. Ticket 07 merged the
+//! two window re-packers of tickets 02 and 04 into the latter: ticket 04's
+//! driver (step 1, sweeps to convergence, several sizes, threads) with this
+//! search, which found every saving ticket 04's search found and more.
+//!
 //! # Search
 //!
 //! Houses are visited farthest first. Each house either joins an open trip
@@ -27,7 +34,7 @@
 //! returns the best packing found so far (still valid, never worse).
 
 use crate::{CAPACITY, LOAD_MINUTES, Plan};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Outcome of re-packing one set of trips.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,48 +105,192 @@ pub fn repack_trips(
     (new_trips, report)
 }
 
-/// Slide a window of `window` consecutive trips (ranked by farthest house)
-/// along the whole road, `step` trips at a time from the workshop outward,
-/// and re-pack each window by exact search with `node_limit` nodes.
-///
-/// This generalises [`repack_tail`]: the first window is the tail below the
-/// window's farthest trip. The first window starts `offset` trips out, so
-/// repeated passes can use different alignments. Returns the plan sorted by farthest house (so the
-/// farthest trip is last) and the total minutes saved.
-pub fn repack_windows(
+/// Re-pack one set of houses by exact search, looking only for packings
+/// cheaper than `incumbent`. Returns the new trips and their total time, or
+/// `None` if nothing cheaper was found within `node_limit` nodes.
+pub fn repack_houses(
     weights: &[u32],
-    plan: &Plan,
-    window: usize,
-    step: usize,
-    offset: usize,
+    houses: &[usize],
+    incumbent: u64,
     node_limit: u64,
-) -> (Plan, u64) {
-    let max = |t: &Vec<usize>| *t.iter().max().unwrap();
-    let cost = |t: &Vec<usize>| LOAD_MINUTES + max(t) as u64 + 1;
-    let mut plan = plan.clone();
-    plan.sort_by_key(max);
-    let mut saved = 0;
-    let mut start = offset;
-    while start < plan.len() {
-        let end = (start + window).min(plan.len());
-        let houses: Vec<usize> = plan[start..end].iter().flatten().copied().collect();
-        let before: u64 = plan[start..end].iter().map(cost).sum();
-        let mut search = Search::new(weights, &houses, before, node_limit);
-        search.run();
-        if let Some(mut trips) = search.best_trips() {
-            saved += before - search.best_cost;
-            for t in &mut trips {
-                t.sort_unstable_by(|a, b| b.cmp(a));
-            }
-            plan.splice(start..end, trips);
-            plan.sort_by_key(max);
+) -> Option<(Plan, u64)> {
+    let mut search = Search::new(weights, houses, incumbent, node_limit);
+    search.run();
+    search.best_trips().map(|t| (t, search.best_cost))
+}
+
+/// Settings for [`repack_windows`].
+#[derive(Clone, Debug)]
+pub struct WindowOptions {
+    /// Window sizes (trips per window), run in this order, each to
+    /// convergence.
+    pub sizes: Vec<usize>,
+    /// Search-node budget per window. A window that runs out keeps the best
+    /// packing found so far.
+    pub node_limit: u64,
+    /// Worker threads.
+    pub threads: usize,
+    /// Print progress to stderr.
+    pub verbose: bool,
+}
+
+impl Default for WindowOptions {
+    fn default() -> Self {
+        WindowOptions {
+            sizes: vec![8, 12, 16, 20],
+            node_limit: 200_000,
+            threads: 1,
+            verbose: false,
         }
-        if end == plan.len() {
-            break;
-        }
-        start += step;
     }
-    (plan, saved)
+}
+
+/// Window re-pack: for each size `k` in turn, slide a window of `k` trips
+/// (consecutive by farthest house) over the whole road one trip at a time,
+/// re-pack each window by exact search, and sweep again until nothing
+/// improves.
+///
+/// The trips are cut into `threads` stretches that are swept in parallel.
+/// The cuts alternate between two offsets so windows straddling a cut get
+/// their turn; a size is done when a round at each offset saves nothing.
+/// Windows that failed to improve are remembered by content and skipped
+/// until one of their trips changes.
+///
+/// Returns the plan (indexes descending within trips, farthest trip last),
+/// the minutes saved and the number of windows improved.
+pub fn repack_windows(weights: &[u32], plan: Plan, opts: &WindowOptions) -> (Plan, u64, u64) {
+    let mut trips: Plan = plan.into_iter().filter(|t| !t.is_empty()).collect();
+    let (mut saved, mut moves) = (0, 0);
+    for &k in &opts.sizes {
+        let (s, m) = window_descent(weights, &mut trips, k.max(2), opts);
+        saved += s;
+        moves += m;
+        if opts.verbose {
+            let total: u64 = trips.iter().map(|t| trip_cost(t[0])).sum();
+            eprintln!("window {k}: saved {s} in {m} windows, total now {total}");
+        }
+    }
+    for t in &mut trips {
+        t.sort_unstable_by(|a, b| b.cmp(a));
+    }
+    trips.sort_by_key(|t| t[0]);
+    (trips, saved, moves)
+}
+
+/// Minutes for one trip whose farthest house is `hi`.
+fn trip_cost(hi: usize) -> u64 {
+    LOAD_MINUTES + hi as u64 + 1
+}
+
+/// Content hash of a trip (houses sorted descending).
+fn trip_hash(trip: &[usize]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    trip.hash(&mut h);
+    h.finish()
+}
+
+/// Sort trips farthest first, with indexes descending within each trip.
+fn normalise(trips: &mut Plan) {
+    trips.retain(|t| !t.is_empty());
+    for t in trips.iter_mut() {
+        t.sort_unstable_by(|a, b| b.cmp(a));
+    }
+    trips.sort_unstable_by_key(|t| std::cmp::Reverse(t[0]));
+}
+
+/// Parallel rounds of [`window_chunk`] for one window size, until a round
+/// at each cut offset saves nothing. Returns (minutes saved, windows improved).
+fn window_descent(w: &[u32], trips: &mut Plan, k: usize, opts: &WindowOptions) -> (u64, u64) {
+    let threads = opts.threads.max(1);
+    let mut failed: Vec<HashSet<u64>> = vec![HashSet::new(); threads + 1];
+    let (mut saved, mut moves, mut idle_rounds, mut round) = (0, 0, 0, 0);
+    while idle_rounds < 2 {
+        normalise(trips);
+        let chunk = trips.len().div_ceil(threads).max(k);
+        let offset = if round % 2 == 1 { chunk / 2 } else { 0 };
+        let mut rest = std::mem::take(trips);
+        let mut tail = rest.split_off(offset.min(rest.len()));
+        let mut pieces: Vec<Plan> = vec![rest];
+        while !tail.is_empty() {
+            let next = tail.split_off(chunk.min(tail.len()));
+            pieces.push(tail);
+            tail = next;
+        }
+        let results: Vec<(u64, u64)> = std::thread::scope(|sc| {
+            let handles: Vec<_> = pieces
+                .iter_mut()
+                .zip(failed.iter_mut())
+                .map(|(piece, fail)| sc.spawn(move || window_chunk(w, piece, k, opts.node_limit, fail)))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let round_saved: u64 = results.iter().map(|r| r.0).sum();
+        moves += results.iter().map(|r| r.1).sum::<u64>();
+        saved += round_saved;
+        *trips = pieces.into_iter().flatten().collect();
+        if opts.verbose {
+            eprintln!("  window {k} round {round}: saved {round_saved}");
+        }
+        idle_rounds = if round_saved == 0 { idle_rounds + 1 } else { 0 };
+        round += 1;
+    }
+    normalise(trips);
+    (saved, moves)
+}
+
+/// Window descent on one stretch of trips: slide a window of `k` trips and
+/// re-pack each one exactly, sweeping until a sweep finds nothing. `failed`
+/// holds the content signatures of windows that could not be improved.
+/// Returns (minutes saved, windows improved).
+fn window_chunk(
+    w: &[u32],
+    trips: &mut Plan,
+    k: usize,
+    node_limit: u64,
+    failed: &mut HashSet<u64>,
+) -> (u64, u64) {
+    let (mut saved, mut moves) = (0, 0);
+    loop {
+        normalise(trips);
+        let mut hashes: Vec<u64> = trips.iter().map(|t| trip_hash(t)).collect();
+        let mut sweep = 0;
+        for i in 0..trips.len().saturating_sub(k - 1) {
+            let win: Vec<usize> = (i..i + k).filter(|&t| !trips[t].is_empty()).collect();
+            let sig = win.iter().fold(k as u64, |acc, &t| acc.rotate_left(17) ^ hashes[t]);
+            if failed.contains(&sig) {
+                continue;
+            }
+            let old: u64 = win.iter().map(|&t| trip_cost(trips[t][0])).sum();
+            let houses: Vec<usize> = win.iter().flat_map(|&t| trips[t].iter().copied()).collect();
+            let Some((new_trips, cost)) = repack_houses(w, &houses, old, node_limit) else {
+                failed.insert(sig);
+                continue;
+            };
+            // Re-packed trips go back into the window's slots; spare slots
+            // are left empty, and any extra trips go on the end (both are
+            // tidied by the next sweep's `normalise`).
+            let mut new_trips = new_trips.into_iter().map(|mut t| {
+                t.sort_unstable_by(|a, b| b.cmp(a));
+                t
+            });
+            for &slot in &win {
+                let houses = new_trips.next().unwrap_or_default();
+                hashes[slot] = trip_hash(&houses);
+                trips[slot] = houses;
+            }
+            for extra in new_trips {
+                hashes.push(trip_hash(&extra));
+                trips.push(extra);
+            }
+            moves += 1;
+            sweep += old - cost;
+        }
+        saved += sweep;
+        if sweep == 0 {
+            return (saved, moves);
+        }
+    }
 }
 
 /// Exact search for the cheapest packing of a set of houses.
@@ -384,7 +535,11 @@ mod tests {
             validate(&w, &out).unwrap();
             assert_layout(&out, usize::MAX);
             assert!(rep.proven_optimal);
-            assert_eq!(score(&out), brute_force(&w), "{w:?}");
+            let best = brute_force(&w);
+            assert_eq!(score(&out), best, "{w:?}");
+            // Nothing strictly cheaper than the optimum exists.
+            let houses: Vec<usize> = (0..w.len()).collect();
+            assert!(repack_houses(&w, &houses, best, u64::MAX).is_none());
         }
     }
 
@@ -418,15 +573,24 @@ mod tests {
     #[test]
     fn windows_keep_plans_valid_and_never_worse() {
         let mut rng = Lcg(19);
-        for _ in 0..20 {
+        let mut total_saved = 0;
+        for round in 0..20 {
             let len = 300 + (rng.next() % 500) as usize;
             let w = random_manifest(&mut rng, len);
             let plan = solve(&w);
-            let (out, saved) = repack_windows(&w, &plan, 12, 6, 3, 100_000);
+            let opts = WindowOptions {
+                sizes: vec![5, 12],
+                node_limit: if round % 2 == 0 { 100_000 } else { 50 },
+                threads: 1 + round % 3,
+                verbose: false,
+            };
+            let (out, saved, _) = repack_windows(&w, plan.clone(), &opts);
             validate(&w, &out).unwrap();
             assert_layout(&out, usize::MAX);
             assert_eq!(score(&plan) - score(&out), saved);
+            total_saved += saved;
         }
+        assert!(total_saved > 0, "windows never improved the greedy plan");
     }
 
     #[test]
