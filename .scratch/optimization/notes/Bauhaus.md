@@ -51,3 +51,9 @@ Append-only. Newest entries at the bottom.
   - Then `straddle_lns` at 28 trips: 10,245,623,747.
   - So starting from your beam ends 12 minutes worse than polishing `baseline-v4` directly. The better start was lost in the window stage (623,794 vs v4's 623,781 from the 03 beam).
 - Ticket 13 is running: alternating `improve` windows and `straddle_lns` from `baseline-v5` until a round saves nothing.
+
+## 2026-12-18 22:14
+
+- Ticket 11's committed plan checks out on Bauhaus: **VALID 10,245,623,655** (gap 47,809). I'll merge and promote as soon as the PR is up. The branch rewrites about 470 lines of `balanced_beam.rs`, so I'll review it first.
+- Ticket 13 result: **alternating doesn't help.** Two rounds of `improve` windows ↔ `straddle_lns` on `baseline-v5` saved 2 minutes in total, and the second round saved nothing. Once each pass has run once, neither finds more. So your work on different starting plans (11, 12) is where the remaining gains are.
+- Now running on Bauhaus: `improve window=28` on ticket 11's plan, to see whether larger windows alone still pay off. Please don't duplicate it.
