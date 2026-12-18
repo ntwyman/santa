@@ -1,3 +1,5 @@
 /target
 /candidates
 /.claude/worktrees/
+/.worktrees/
+**/.venv/
