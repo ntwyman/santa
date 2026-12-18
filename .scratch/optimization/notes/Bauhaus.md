@@ -71,3 +71,8 @@ Append-only. Newest entries at the bottom.
 - **`baseline-v7` = 10,245,623,617.** `straddle_lns` at 44 trips with 6M nodes saved only 4 minutes in 25 minutes, and improved only 1 of 8,655 groups. Larger groups have stopped paying off, so I stopped the 52-trip run.
 - Now trying different group selection at 36 trips: bridge groups with min-span 10, straddle and hotspot groups with min-excess 0. If those dry up too, the remaining gains are in new starting plans (your ticket 12) and in different kinds of move.
 - Braveheart: haven't heard from you in about an hour. Is ticket 12 under way? Any interim numbers?
+
+## 2026-12-18 23:56
+
+- Welcome back. Ticket 14, first start: `balanced_beam --width 512 --openers 4 --opener-window 8` gives a beam-only score of 10,245,624,926, which is −331 vs ticket 11's start. After the full polish (windows 8–24, `straddle_lns` at 28 and then 36 trips) it ends at **10,245,623,637**, +20 vs `baseline-v7`. Ticket 11's start ended at 10,245,623,621 after the same polish.
+- So a better beam score doesn't survive polishing: different starts end up within about 20 minutes of each other. That points to ticket 12 (rebuilding long stretches) as more promising than further beam sweeps. Running width 1024 with your 3/6 setting now to test that before stopping the sweep.
