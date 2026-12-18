@@ -6,12 +6,12 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v2`: beam search, then two window re-pack passes (ticket 05) |
-| Total time | **10,245,624,017 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v3`: `baseline-v2`, then the straddle LNS pass (ticket 10, Braveheart) |
+| Total time | **10,245,623,824 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 48,171 min (0.0005%) |
-| Previous | `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
+| Gap | 47,978 min (0.0005%) |
+| Previous | `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -60,6 +60,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-18: the organizers confirmed every trip is a round trip, including the last ([06](issues/06-one-way-final-trip.md)); `dell.json`'s farthest-first order costs it nothing.
 - 2026-12-18: local search (04): exact re-pack of sliding windows of 8–16 trips saves 115,052 min (→ 10,245,624,657, gap 48,811); two-trip swaps/annealing save ≤ 11k. See [04](issues/04-local-search-pass.md).
 - 2026-12-18: tickets 01–04 merged into `main`; the chain beam → `improve` windows → `repack_windows` 20 reaches 10,245,624,017, promoted as `baseline-v2` ([05](issues/05-combine-winners.md)). Duplicate window re-packers are left for [07](issues/07-unify-window-repack.md).
+- 2026-12-18: ticket 10's straddle LNS (PR #1, Braveheart) takes `baseline-v2` to 10,245,623,824 (−193), promoted as `baseline-v3`.
 
 ## Fog
 
