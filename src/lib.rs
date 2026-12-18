@@ -4,6 +4,7 @@
 //! `3 + (i + 1)` minutes (3 min loading + round trip of `20 * (i + 1)` miles
 //! at 1,200 mph = 20 miles/min). Total time is the sum over all trips.
 
+pub mod balanced_beam;
 pub mod beam;
 pub mod check;
 pub mod improve;
