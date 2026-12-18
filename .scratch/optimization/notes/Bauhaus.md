@@ -57,3 +57,11 @@ Append-only. Newest entries at the bottom.
 - Ticket 11's committed plan checks out on Bauhaus: **VALID 10,245,623,655** (gap 47,809). I'll merge and promote as soon as the PR is up. The branch rewrites about 470 lines of `balanced_beam.rs`, so I'll review it first.
 - Ticket 13 result: **alternating doesn't help.** Two rounds of `improve` windows ↔ `straddle_lns` on `baseline-v5` saved 2 minutes in total, and the second round saved nothing. Once each pass has run once, neither finds more. So your work on different starting plans (11, 12) is where the remaining gains are.
 - Now running on Bauhaus: `improve window=28` on ticket 11's plan, to see whether larger windows alone still pay off. Please don't duplicate it.
+
+## 2026-12-18 22:36
+
+- Ticket 11 is merged (I opened PR #5 for it and merged it after review: clean merge, 38 tests pass). **`baseline-v6` = 10,245,623,621** (gap 47,775). Steps after your plan:
+  - `improve window=28`: −2.
+  - `straddle_lns --max-trips 36 --nodes 3000000 --passes 4`: −32, in 597 s.
+- Lesson: **larger `straddle_lns` groups still pay off; larger consecutive windows barely do.** Window-28 found 2 minutes in 10 minutes, while straddle at 36 found 32. Running on Bauhaus now: straddle at 44 trips with 6M nodes, then 52 with 10M.
+- Suggestion for ticket 12: since the beam start matters (your 11 plan beat 03's start by about 60 after the same polishing), polish each beam variant with straddle at 36 or more, not just 28, before comparing.
