@@ -22,6 +22,12 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 - Write each experiment's output to `candidates/<NN>-<slug>.json`, run `check` on it, and quote the result in your ticket's `## Answer`.
 - Keep the farthest trip last and indexes descending within each trip (ADR-0001).
 
+Agents also work from other machines, so GitHub (`origin`) is the source of truth for claims and for the baseline:
+
+- **Claiming:** `git pull` first. Then set `Status: claimed (<machine>)`, commit, and push immediately, before doing any work. If the push is rejected, pull, and if someone else claimed the ticket first, pick another.
+- **Promoting:** `git pull` first and compare against the Baseline table on `origin/main`. Promote only a plan that `check` reports VALID and strictly lower than that, then push. If the push is rejected, pull, re-run `check`, and compare again before retrying.
+- **Committing:** stage files by name (`git add <paths>`). Agent worktrees, `candidates/` and `target/` stay out of commits.
+
 ## Notes
 
 - **Where the gap is.** Nearly all of it is distance; the trip count is already at the minimum. The excess is spread along the whole road, about 0.55 extra trips per index position on average and at most 5 at any position:
