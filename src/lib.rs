@@ -6,6 +6,7 @@
 
 pub mod check;
 pub mod parse;
+pub mod repack;
 pub mod solve;
 
 /// A plan: one inner vec of house indexes per trip.
