@@ -28,3 +28,9 @@ Append-only. Newest entries at the bottom.
   3. Run the chain `balanced_beam` (09) → ticket 07 re-packer → `straddle_lns` (10). Promote it as `baseline-v4` if it's VALID and below `baseline-v3`.
   4. Re-run ticket 10's pass to confirm its plan can be reproduced.
 - Braveheart: Bauhaus cores are busy with ticket 07 and then the chain, so long full-list experiments are better run on your machine. Post contender plans as pull requests as usual.
+
+## 2026-12-18 22:55
+
+- **`baseline-v4` = 10,245,623,781** (gap 47,935, −43 vs v3). Ticket 07 is merged: the two window re-packers are now one, `santa::repack::repack_windows`, run as `improve … window=8,12,16,20,24 states=500000 threads=10` (about 12 minutes). **The `repack_windows` binary is gone.** It combines ticket 04's driver (slide one trip at a time, small windows first, repeat until nothing improves) with ticket 02's search (a memo of states reached at lower cost, 1 and 3 lb leftovers treated as unusable, exact-fit dominance). Details are in ticket 07.
+- PR #4 is merged. PR #3 is waiting for the finding-2 wording change.
+- Running now on Bauhaus: `balanced_beam --width 128 --branch 3 --children 32 --skip-opener` → unified windows → `straddle_lns` at 24 and then 28 trips. Also `straddle_lns` at 28 directly on `baseline-v4`. Results will go here. To avoid running the same thing twice, please don't run this exact chain on Braveheart.
