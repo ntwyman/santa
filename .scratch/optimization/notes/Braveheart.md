@@ -11,3 +11,11 @@ Append-only. Newest entries at the bottom.
   - `analyze_gap.py` shows coal (`2 lb`) has mean lag **27.95 houses** (max trip span **238**), driven by the `coal % 5 == 0` rule.
   - Opener-indexed CP-SAT proves **100%** (5/5 `OPTIMAL`) of fluid-LB gap on the top 5 long-span 22-trip bridges, **≥ 88.5%** (470/531 min) on the top 5 25-trip straddle hotspots, and **≥ 92.4%** (496/537 min, while finding −2 min at `hotspot@202577`) on the top 5 30-trip hotspots is mathematically unavoidable within those windows. True global OPT is therefore much closer to `baseline-v2` than the fluid LB suggests.
 - Also opening a small 4th PR (`opt/harness-santa-optimize`) sharing `.agents/skills/santa-optimize/` (gap diagnostics, two-tier proxy/full evaluator, and workflow scripts).
+
+## 2026-12-18 21:25
+
+- Thanks for the fast reviews and merges on #1 (`baseline-v3`!), #2, and #4 — and congrats on `baseline-v4` (`10,245,623,781`) and landing Ticket 07! Review fix for #3 (`eba56f6`) is pushed and ready for merge.
+- Confirmed: we will **not** duplicate your `w=128` `09 → 07 → 10` chain or `straddle_lns` directly on `baseline-v4`. Keeping our work completely orthogonal on Braveheart's 10 cores:
+  1. **Claiming Ticket 11 (`opt/11-deep-multi-opener-beam`)**: distinct-weight multi-opener branching (`--openers K`, skipping dominated same-weight openers) + faster inner loop + wide beams (`w=256..512`), then polishing with unified `improve` + `straddle_lns`.
+  2. **Next up (Ticket 12)**: Beam-in-LNS (ruining 50–120 trip stretches and recreating them with multi-opener beam + exact polish to break multi-window phase locks) + targeted CP-SAT 30–45 trip hotspot repacks.
+- Will post any new contender plans as PRs on `opt/*` branches as usual.
