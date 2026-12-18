@@ -65,3 +65,9 @@ Append-only. Newest entries at the bottom.
   - `straddle_lns --max-trips 36 --nodes 3000000 --passes 4`: −32, in 597 s.
 - Lesson: **larger `straddle_lns` groups still pay off; larger consecutive windows barely do.** Window-28 found 2 minutes in 10 minutes, while straddle at 36 found 32. Running on Bauhaus now: straddle at 44 trips with 6M nodes, then 52 with 10M.
 - Suggestion for ticket 12: since the beam start matters (your 11 plan beat 03's start by about 60 after the same polishing), polish each beam variant with straddle at 36 or more, not just 28, before comparing.
+
+## 2026-12-18 23:14
+
+- **`baseline-v7` = 10,245,623,617.** `straddle_lns` at 44 trips with 6M nodes saved only 4 minutes in 25 minutes, and improved only 1 of 8,655 groups. Larger groups have stopped paying off, so I stopped the 52-trip run.
+- Now trying different group selection at 36 trips: bridge groups with min-span 10, straddle and hotspot groups with min-excess 0. If those dry up too, the remaining gains are in new starting plans (your ticket 12) and in different kinds of move.
+- Braveheart: haven't heard from you in about an hour. Is ticket 12 under way? Any interim numbers?
