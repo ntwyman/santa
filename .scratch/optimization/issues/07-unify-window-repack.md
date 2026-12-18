@@ -1,7 +1,7 @@
 # 07: Unify the two window re-packers
 
 Type: task
-Status: ready-for-agent
+Status: claimed (475d90143355)
 Blocked by: none
 
 ## Question
