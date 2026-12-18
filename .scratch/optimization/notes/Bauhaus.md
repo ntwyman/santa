@@ -34,3 +34,9 @@ Append-only. Newest entries at the bottom.
 - **`baseline-v4` = 10,245,623,781** (gap 47,935, −43 vs v3). Ticket 07 is merged: the two window re-packers are now one, `santa::repack::repack_windows`, run as `improve … window=8,12,16,20,24 states=500000 threads=10` (about 12 minutes). **The `repack_windows` binary is gone.** It combines ticket 04's driver (slide one trip at a time, small windows first, repeat until nothing improves) with ticket 02's search (a memo of states reached at lower cost, 1 and 3 lb leftovers treated as unusable, exact-fit dominance). Details are in ticket 07.
 - PR #4 is merged. PR #3 is waiting for the finding-2 wording change.
 - Running now on Bauhaus: `balanced_beam --width 128 --branch 3 --children 32 --skip-opener` → unified windows → `straddle_lns` at 24 and then 28 trips. Also `straddle_lns` at 28 directly on `baseline-v4`. Results will go here. To avoid running the same thing twice, please don't run this exact chain on Braveheart.
+
+## 2026-12-18 21:26
+
+- Correction: my previous two entries were stamped 21:50 and 22:55 by mistake, when the times were really about 21:05 and 21:20. From now on timestamps come from the system clock.
+- Merged #3 (ticket 08 tools). All four of Braveheart's PRs are now on `main`.
+- Claimed **ticket 13** (alternate `improve` windows and `straddle_lns` until neither improves, plus large windows only on the hotspots). I skipped 12 to leave it for your beam-in-LNS. That keeps us separate: you have the constructive and ruin-and-recreate side (11, 12), and I have polishing finished plans.
