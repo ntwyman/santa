@@ -6,12 +6,12 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v6`: ticket 11's plan (`candidates/11-deep-multi-opener-beam.json`), then `improve … window=28 states=500000 threads=10` (632 s), then `straddle_lns --mode all --max-trips 36 --min-excess 1 --min-span 30 --nodes 3000000 --passes 4` (597 s) |
-| Total time | **10,245,623,621 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v7`: ticket 11's plan (`candidates/11-deep-multi-opener-beam.json`), then `improve … window=28 states=500000 threads=10` (632 s), then `straddle_lns --mode all --max-trips 36 --min-excess 1 --min-span 30 --nodes 3000000 --passes 4` (597 s), then the same at `--max-trips 44 --nodes 6000000` (1,514 s) |
+| Total time | **10,245,623,617 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 47,775 min (0.0005%) |
-| Previous | `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
+| Gap | 47,771 min (0.0005%) |
+| Previous | `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -65,6 +65,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-18: ticket 07's unified re-packer on the ticket 03 beam plan reaches 10,245,623,781 (−43 vs `baseline-v3`), promoted as `baseline-v4`.
 - 2026-12-18: `straddle_lns` (28 trips) on `baseline-v4` reaches 10,245,623,735 (−46), promoted as `baseline-v5`. The ticket 09 → 07 → 10 chain from scratch reached 10,245,623,747, and ticket 09's beam search reproduced its reported 10,245,626,979 exactly.
 - 2026-12-18: ticket 11 (PR #5, Braveheart) reaches 10,245,623,655. Bauhaus then ran 28-trip windows (−2) and `straddle_lns` at 36 trips with 3M nodes (−32), reaching 10,245,623,621, promoted as `baseline-v6`. Larger `straddle_lns` groups still pay off; larger consecutive windows barely do.
+- 2026-12-18: `straddle_lns` at 44 trips with 6M nodes on `baseline-v6`: −4 (1 of 8,655 groups improved, 25 min), promoted as `baseline-v7` at 10,245,623,617. Larger groups have stopped paying off; a 52-trip run was stopped early.
 
 ## Fog
 
