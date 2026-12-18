@@ -27,3 +27,5 @@ All binaries are in `./target/release/`. Every stage is deterministic for a fixe
 A quick check showed the two approaches stack: with `beam … 4 2 8` and then `improve … window=8`, the result is 5,265 min lower than running the same window pass on the baseline.
 
 Two exact window re-packers now exist, in `src/improve.rs` (04) and `src/repack.rs` (02). Both contributed to this result, so neither was removed. Ticket 07 is for unifying them.
+
+**Note (ticket 07):** the `repack_windows` binary has been removed, so stage 3 no longer runs as written. `improve`'s `window=` option now uses ticket 02's search, so stage 2 alone gives different numbers. One command now replaces stages 2 and 3, and it does better (10,245,623,781 in about 12 min): `improve docs/santas_list.txt candidates/05-1-beam.json candidates/07-unified.json window=8,12,16,20,24 states=500000 threads=10`. See [07](07-unify-window-repack.md). To rerun the old chain exactly, check out tag `baseline-v2`.
