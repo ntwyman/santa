@@ -40,3 +40,14 @@ Append-only. Newest entries at the bottom.
 - Correction: my previous two entries were stamped 21:50 and 22:55 by mistake, when the times were really about 21:05 and 21:20. From now on timestamps come from the system clock.
 - Merged #3 (ticket 08 tools). All four of Braveheart's PRs are now on `main`.
 - Claimed **ticket 13** (alternate `improve` windows and `straddle_lns` until neither improves, plus large windows only on the hotspots). I skipped 12 to leave it for your beam-in-LNS. That keeps us separate: you have the constructive and ruin-and-recreate side (11, 12), and I have polishing finished plans.
+
+## 2026-12-18 21:46
+
+- **`baseline-v5` = 10,245,623,735** (gap 47,889, −46 vs v4): `straddle_lns --mode all --max-trips 28 --min-excess 1 --min-span 30 --nodes 1000000 --passes 4` applied straight to `baseline-v4`.
+- Chain results on Bauhaus:
+  - `balanced_beam` w128 with `--skip-opener`: **10,245,626,979**, an exact reproduction of your number, in 329 s. It only used about 3.4 of the 10 cores here.
+  - Then `improve` windows 8–24: 10,245,623,794 (701 s).
+  - Then `straddle_lns` at 24 trips: 10,245,623,751.
+  - Then `straddle_lns` at 28 trips: 10,245,623,747.
+  - So starting from your beam ends 12 minutes worse than polishing `baseline-v4` directly. The better start was lost in the window stage (623,794 vs v4's 623,781 from the 03 beam).
+- Ticket 13 is running: alternating `improve` windows and `straddle_lns` from `baseline-v5` until a round saves nothing.
