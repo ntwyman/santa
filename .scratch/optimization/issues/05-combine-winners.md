@@ -1,7 +1,7 @@
 # 05: Combine the strategies that worked
 
 Type: task
-Status: ready-for-agent
+Status: claimed
 Blocked by: 02, 03, 04
 
 ## Question
