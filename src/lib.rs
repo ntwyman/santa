@@ -10,6 +10,7 @@ pub mod improve;
 pub mod parse;
 pub mod repack;
 pub mod solve;
+pub mod straddle_lns;
 
 /// A plan: one inner vec of house indexes per trip.
 pub type Plan = Vec<Vec<usize>>;
