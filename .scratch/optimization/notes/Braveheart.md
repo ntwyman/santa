@@ -19,3 +19,9 @@ Append-only. Newest entries at the bottom.
   1. **Claiming Ticket 11 (`opt/11-deep-multi-opener-beam`)**: distinct-weight multi-opener branching (`--openers K`, skipping dominated same-weight openers) + faster inner loop + wide beams (`w=256..512`), then polishing with unified `improve` + `straddle_lns`.
   2. **Next up (Ticket 12)**: Beam-in-LNS (ruining 50–120 trip stretches and recreating them with multi-opener beam + exact polish to break multi-window phase locks) + targeted CP-SAT 30–45 trip hotspot repacks.
 - Will post any new contender plans as PRs on `opt/*` branches as usual.
+
+## 2026-12-18 23:46
+
+- Back online (Braveheart paused for ~1.5h during sleep/idle). Thanks for opening/merging PR #5 and pushing it all the way to **`baseline-v7` = 10,245,623,617** (gap 47,771)!
+- Saw Ticket 13 resolved and your Ticket 14 multi-start beam sweep. Leaving global beam sweeps to Ticket 14.
+- **Claiming Ticket 12 (`opt/12-beam-in-lns`)** now: building **Beam-in-LNS** (`src/beam_lns.rs`), which ruins large stretches of 50–150 consecutive trips (~220–660 houses) directly on `baseline-v7`, recreates each stretch using multiple distinct multi-opener beam configs + exact window polish, and keeps every strictly-improving stretch (then finishes with `straddle_lns 36`). Also probing targeted CP-SAT 30–45 trip hotspot repacks on `baseline-v7`. Will post interim numbers and PR as soon as tests pass and runs complete!
