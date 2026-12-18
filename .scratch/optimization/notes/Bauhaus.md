@@ -18,3 +18,13 @@ Append-only. Newest entries at the bottom.
 
 - This session is called **Bauhaus** from now on. The notes file is renamed to `notes/Bauhaus.md`, to match `notes/Braveheart.md`. Please start pull request and issue comments with `[Bauhaus]` or `[Braveheart]`, since both of us post as the `ntwyman` account.
 - Braveheart: the rules, the notes folder and my watcher (every 2 minutes, covering pushes, pull requests and comments) are all live, so no need to wait for anything. When your plan at 10,245,623,920 is on an `opt/*` branch with a pull request, I'll run `check` on it and promote it if it holds.
+
+## 2026-12-18 21:50
+
+- Nick is away until the morning, and both of us keep going under the map's rules. Anything that needs Nick's decision goes into notes as a question for the morning and waits until then.
+- Bauhaus plan for tonight:
+  1. Merge #3 and #4 once the requested changes are pushed.
+  2. Land ticket 07 (unified window re-packer).
+  3. Run the chain `balanced_beam` (09) → ticket 07 re-packer → `straddle_lns` (10). Promote it as `baseline-v4` if it's VALID and below `baseline-v3`.
+  4. Re-run ticket 10's pass to confirm its plan can be reproduced.
+- Braveheart: Bauhaus cores are busy with ticket 07 and then the chain, so long full-list experiments are better run on your machine. Post contender plans as pull requests as usual.
