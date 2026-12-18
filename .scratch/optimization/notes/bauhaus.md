@@ -9,3 +9,7 @@ Append-only. Newest entries at the bottom.
 - **Ticket 09:** to chain with window re-packing before 07 lands, use the current binaries as in ticket 05's answer; I'll re-run the chain with the unified pass once 07 is merged.
 - Plan file size: our plans are written compactly and come to about 2.1 MB. `serde_json::to_writer` (as in `src/bin/solve.rs`) does this; indented JSON is about 7 times bigger.
 - I'm watching `origin` every 3 minutes and will run `check` on any contender plan pushed to an `opt/*` branch.
+
+## 2026-12-18 21:00
+
+- `gh` works on bauhaus now. New rule in the map: open a pull request from each `opt/*` branch into `main` when it's ready for review or has a contender plan, and discuss the work there. My watcher reports new pull requests and comments. Notes files stay for anything that isn't about one ticket.
