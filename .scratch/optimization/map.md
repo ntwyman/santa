@@ -41,6 +41,7 @@ The **baseline** moves only when `check` reports a candidate VALID with a strict
 
 - 2026-12-18: cost model and output order fixed (ADR-0001).
 - 2026-12-18: baseline is farthest-first + exact fill, gap 0.0016% (ADR-0002).
+- 2026-12-18: ticket 03: a beam search over trips (`src/beam.rs`, `beam … 64 3 32`, ~6 min) reaches 10,245,628,806 (gap 52,960, −110,903 vs baseline). VALID, not yet promotion-checked; see `issues/03-lookahead-fill.md`.
 
 ## Fog
 
