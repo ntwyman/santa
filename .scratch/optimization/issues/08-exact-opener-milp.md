@@ -34,7 +34,7 @@ Completely decoupled from the Rust crate (`cargo build` does not depend on `tool
 ### Key Conclusions
 
 1. **Coal-mod-5 drives long spans**: `baseline-v2` has `68,245 / 68,247` trips with `coal % 5 == 0`, giving coal (`2 lb`) a mean lag of **27.95 houses** (max trip span 238), yet the 5 longest-span 22-trip bridge windows are already proven **100% optimal**.
-2. **True OPT is much closer to `baseline-v2` than the 48,171 fluid-LB gap implies**: across the worst 25–30 trip hotspots, ~90% of the fluid-LB gap is irreducible integer coupling cost. Remaining global headroom is likely in the hundreds to low thousands of minutes rather than tens of thousands.
+2. **Local window headroom is small (not a global bound)**: Within each probed window, holding the rest of `baseline-v2` fixed, ≥ 88–100% of that window's fluid-LB gap is unavoidable—so further window re-packing of these hotspots has little headroom. This does **not** bound the global optimum, because a different global plan elsewhere can change which houses fall into each window.
 3. **Wider windows still find small wins** (`−2 min` at `hotspot@202577`), which motivated the faster 10-core zero-slack coal-pruned Rust BnB in Ticket 10 (`−193 min` across the whole road in ~2.8 min).
 
 ### How to reproduce
