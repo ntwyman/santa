@@ -1,7 +1,7 @@
 # 02: Re-pack the trips nearest the workshop exactly
 
 Type: prototype
-Status: ready-for-agent
+Status: claimed
 Blocked by: none
 
 ## Question

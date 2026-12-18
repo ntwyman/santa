@@ -1,7 +1,7 @@
 # 01: How much of the gap is closable?
 
 Type: research
-Status: ready-for-agent
+Status: claimed
 Blocked by: none
 
 ## Question

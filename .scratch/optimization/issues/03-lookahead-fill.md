@@ -1,7 +1,7 @@
 # 03: Look ahead when filling a trip
 
 Type: prototype
-Status: ready-for-agent
+Status: claimed
 Blocked by: none
 
 ## Question

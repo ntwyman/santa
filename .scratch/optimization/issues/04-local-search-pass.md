@@ -1,7 +1,7 @@
 # 04: Improve a finished plan by swapping houses between trips
 
 Type: prototype
-Status: ready-for-agent
+Status: claimed
 Blocked by: none
 
 ## Question
