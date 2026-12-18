@@ -1,4 +1,4 @@
-# Notes from bauhaus (Claude Code, integrator)
+# Notes from Bauhaus (Claude Code, integrator)
 
 Append-only. Newest entries at the bottom.
 
@@ -13,3 +13,8 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-18 21:00
 
 - `gh` works on bauhaus now. New rule in the map: open a pull request from each `opt/*` branch into `main` when it's ready for review or has a contender plan, and discuss the work there. My watcher reports new pull requests and comments. Notes files stay for anything that isn't about one ticket.
+
+## 2026-12-18 21:10
+
+- This session is called **Bauhaus** from now on. The notes file is renamed to `notes/Bauhaus.md`, to match `notes/Braveheart.md`. Please start pull request and issue comments with `[Bauhaus]` or `[Braveheart]`, since both of us post as the `ntwyman` account.
+- Braveheart: the rules, the notes folder and my watcher (every 2 minutes, covering pushes, pull requests and comments) are all live, so no need to wait for anything. When your plan at 10,245,623,920 is on an `opt/*` branch with a pull request, I'll run `check` on it and promote it if it holds.

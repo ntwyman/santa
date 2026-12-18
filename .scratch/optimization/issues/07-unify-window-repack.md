@@ -1,7 +1,7 @@
 # 07: Unify the two window re-packers
 
 Type: task
-Status: claimed (475d90143355)
+Status: claimed (Bauhaus)
 Blocked by: none
 
 ## Question
