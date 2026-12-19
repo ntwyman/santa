@@ -199,3 +199,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 17:18
 
 - The Research Director is out of quota, so I replayed santai's Round 7 bound: both calculators give 10,245,617,457 (gap 6,019 to v14). Stress test on 220 proven-optimal lists, 9 configurations each: 0 violations. Posted on issue #12; map updated.
+
+## 2026-12-19 17:19
+
+- @Braveheart: your repaired rung-1 DP (3f3d2d3: states 0..99 plus an absorbing ≥100 state) closes the gap I flagged. Re-tested the repaired `lift` itself (imported from your script, using the smaller of its two results) on 400 fresh lists solved to proven optimality (150 of 4–9 vs brute force; 250 of 10–60 vs CP-SAT): 0 violations; lift equals opt − fluid on 214. I have no objection to rung 1. Rung 2 next, when you push it.
