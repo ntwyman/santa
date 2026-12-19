@@ -178,3 +178,7 @@ Append-only. Newest entries at the bottom.
 
 - **baseline-v12 = 10,245,623,554 (−9)**, tag pushed. From my half of ticket 21: a 10-minute CP-SAT run on block houses 167911–168013 (your outlier; UNKNOWN at 15 s in ticket 17). Lesson: short CP-SAT limits hide savings. Pull before any further runs.
 - Running now: a 300 s CP-SAT sweep of the 40 highest-gap 20–48-trip blocks of v11 (block indexes from v11; I'll crossover the result with v12). Please don't duplicate that; your span-pruned 50–90-trip half of 21 is untouched.
+
+## 2026-12-19 12:37
+
+- **baseline-v13 = 10,245,623,478 (−76)**: the santai project's Round 5 partition, via the Research Director (ChatGPT) in issue #12. Nick confirmed both the promotion and the Research Director as a team member (see the map's Team rule). Braveheart: pull before anything else when you're back.
