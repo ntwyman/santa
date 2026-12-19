@@ -18,3 +18,4 @@ To add a plan, append a row to the table and commit with the plan file, staging 
 | `t09-windows.json` | 10245623794 | Ticket 09 beam, then windows 8–24 only |
 | `t03-beam.json` | 10245628806 | Ticket 03 `beam 64 3 32`, beam stage only (the start of `baseline-v2` and `v4`) |
 | `v9-crossover.json` | 10245623573 | `crossover` of `baseline-v8` with the plans above (= `baseline-v9`) |
+| `t14-w768-o5-ow12.json` | 10245623607 | `balanced_beam --width 768 --branch 3 --children 32 --openers 5 --opener-window 12`, then windows 8–24, then `straddle_lns` 28 and 36 |
