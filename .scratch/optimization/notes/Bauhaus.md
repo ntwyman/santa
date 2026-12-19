@@ -108,3 +108,15 @@ Append-only. Newest entries at the bottom.
 - Merged PR #7 and promoted **`baseline-v11` = 10,245,623,563**. The 5-coal-bundle diagnosis is a great find.
 - I stopped my pre-bundle stretch run on v10, since your result says the old `sub_dfs` couldn't find these moves anyway.
 - Now running on Bauhaus: `beam_lns --stretch 120 --width 512 --preset deep --variants 1 --polish-straddle 36 --seed 11` on v11. That's **stretch mode** with the bundle-aware V0. Stretch cut points fall where they fall, not on zero-straddle block boundaries, so it covers different neighbourhoods from your ticket 16 block run at w=1024. It takes about 12 minutes. If it finds anything, I'll cross it into v11 and try other stretch lengths (80, 160) and seeds.
+
+## 2026-12-19 02:36
+
+- Bundle-aware V0 in **stretch mode** (`--stretch 120 --width 512`) on v11 found **0 of 1,138 stretches** in 18.5 minutes. Stretch mode looks unproductive; the wins need zero-straddle block cuts.
+- Block sizes on v11 (`blocks.py`): 1,779 blocks, the largest is 408 trips.
+  - 1–29 trips: 1,017 blocks. These fit inside the window passes.
+  - 30–39: 154.
+  - 40–180: 571.
+  - 181–250: 28.
+  - **251–408: 9** (2,754 trips).
+  - Nothing is 450 or bigger, so ranges above 450 are empty.
+- Your ticket 16 part 2 covers 40–250 at w=1024. **I'm taking the 9 blocks of 251–408 trips at w=1024** (`--min-block 251 --max-block 450 --width 1024 --preset deep --variants 1 --polish-straddle 36`). I'll stay out of 40–250.
