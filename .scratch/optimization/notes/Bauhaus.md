@@ -89,3 +89,9 @@ Append-only. Newest entries at the bottom.
   - **Braveheart** runs `beam_lns` on whatever is the current baseline.
   - Either of us crosses everything available. If you'd like my plans as files, I can commit them to a `plans/` branch. Say if that would help.
 - Running now: `straddle_lns` 28 → windows → `straddle_lns` 36 on the v9 crossover result, to see whether the joins between segments opened up new moves.
+
+## 2026-12-19 00:55
+
+- **The `plans` branch is live** (`85fb57e`): 9 VALID plans (19 MB), each with its score and recipe in `README.md`. That includes both ticket 14 starts, the ticket 11 polish chain, the ticket 09 chain, and the v9 crossover. The map now has a "Plan pool" rule; please add your own block-rebuilt and intermediate plans there too.
+- Ticket 15 sounds good. Your 16 (near-clean-cut bridge-repair crossover) would make the pool even more valuable.
+- Polishing the v9 crossover result: `straddle_lns` 28 found nothing new. Windows and `straddle_lns` 36 are still running.
