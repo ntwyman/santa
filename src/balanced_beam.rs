@@ -42,6 +42,14 @@ pub struct BalancedBeamConfig {
     pub rollout_trips: usize,
     /// How many top analytic candidates get rollout evaluation (0 = 3 * width).
     pub rollout_top: usize,
+    /// When true (for `opener >= 600`, with automatic fallback if empty), branch
+    /// explicitly over atomic 0/5/10 farthest-coal bundles (or 4/9 extra coals
+    /// for a coal opener) + pure mod-5 non-coal exact-100 DFS.
+    pub coal_bundles: bool,
+    /// When true, break `g + h` ties by unserved coal in `pend` (`coals*16 + (coals%5)*8`)
+    /// then `Reverse(g)` before `Reverse(t)`, preventing deep-reaching 5-coal bundles
+    /// from being evicted by `pend.len()` / `Reverse(t)`.
+    pub coal_mod5: bool,
 }
 
 impl Default for BalancedBeamConfig {
@@ -59,6 +67,8 @@ impl Default for BalancedBeamConfig {
             heavy_skew_weight: 0.0,
             rollout_trips: 0,
             rollout_top: 0,
+            coal_bundles: false,
+            coal_mod5: false,
         }
     }
 }
@@ -165,6 +175,7 @@ struct Child {
     pend: Vec<u32>,
     g: u64,
     score: f64,
+    tie: u32,
 }
 
 /// Fill stack-allocated `opts` with up to 10 candidate next houses `<= max_idx`
@@ -231,6 +242,134 @@ fn options(
 
     out[..len].sort_unstable_by(|a, b| b.0.cmp(&a.0));
     len
+}
+
+/// Collect the `need` farthest available coal houses (`w == 2`, class 0) strictly
+/// below `max_idx` (provably dominant by the Farthest-Coal-Bundle Dominance Theorem).
+fn farthest_coals(
+    ctx: &Ctx,
+    t: u32,
+    pend: &[u32],
+    max_idx: u32,
+    need: usize,
+    out: &mut Vec<u32>,
+) -> bool {
+    out.clear();
+    if need == 0 {
+        return true;
+    }
+    for &p in pend {
+        if p < max_idx && ctx.w[p as usize] == 2 {
+            out.push(p);
+            if out.len() == need {
+                return true;
+            }
+        }
+    }
+    let mut cur = t.min(max_idx);
+    while out.len() < need {
+        let c = ctx.prev[cur as usize][0];
+        if c == NONE {
+            return false;
+        }
+        out.push(c);
+        cur = c;
+    }
+    true
+}
+
+/// Non-coal variant of [`options`] (classes `1..10`, all multiples of 5 lbs)
+/// used after an exact 0/5/10-coal bundle is fixed.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn options_noncoal(
+    ctx: &Ctx,
+    t: u32,
+    pend: &[u32],
+    max_idx: u32,
+    picks: &[u32],
+    excluded: &[u32],
+    cap: u32,
+    out: &mut [(u32, u32); 10],
+) -> usize {
+    let mut found = [NONE; 10];
+    for &p in pend {
+        if p >= max_idx {
+            continue;
+        }
+        let c = class(ctx.w[p as usize]);
+        if c == 0 {
+            continue;
+        }
+        if found[c] == NONE && !picks.contains(&p) && !excluded.contains(&p) {
+            found[c] = p;
+        }
+    }
+    let t_cap = t.min(max_idx) as usize;
+    let mut len = 0usize;
+    for c in 1..10 {
+        let w = ctx.class_w[c];
+        if w > cap {
+            continue;
+        }
+        let mut p = found[c];
+        if p == NONE {
+            p = ctx.prev[t_cap][c];
+            while p != NONE && (picks.contains(&p) || excluded.contains(&p)) {
+                p = ctx.prev[p as usize][c];
+            }
+        }
+        if p != NONE {
+            out[len] = (p, w);
+            len += 1;
+        }
+    }
+    out[..len].sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    len
+}
+
+/// Exact-100 non-coal DFS after a coal bundle (0, 5, or 10 total coals) is fixed.
+#[allow(clippy::too_many_arguments)]
+fn dfs_noncoal(
+    ctx: &Ctx,
+    st: &State,
+    max_idx: u32,
+    branch: usize,
+    max_total_out: usize,
+    picks: &mut Vec<u32>,
+    excluded: &mut Vec<u32>,
+    cap: u32,
+    out: &mut Vec<Vec<u32>>,
+) {
+    if out.len() >= max_total_out {
+        return;
+    }
+    if cap == 0 {
+        let mut trip = picks.clone();
+        trip.sort_unstable_by(|a, b| b.cmp(a));
+        out.push(trip);
+        return;
+    }
+    let mut opts = [(0u32, 0u32); 10];
+    let n_opts = options_noncoal(ctx, st.t, &st.pend, max_idx, picks, excluded, cap, &mut opts);
+    if n_opts == 0 {
+        return;
+    }
+    let mark = excluded.len();
+    let take = n_opts.min(branch);
+    for i in 0..take {
+        let (p, w) = opts[i];
+        if i > 0 {
+            excluded.push(opts[i - 1].0);
+        }
+        picks.push(p);
+        dfs_noncoal(ctx, st, max_idx, branch, max_total_out, picks, excluded, cap - w, out);
+        picks.pop();
+        if out.len() >= max_total_out {
+            break;
+        }
+    }
+    excluded.truncate(mark);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -474,6 +613,7 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
                         pend: Vec::new(),
                         g: st.g,
                         score: 0.0,
+                        tie: 0,
                     });
                     return out;
                 }
@@ -483,7 +623,8 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
 
                 let mut leafs: Vec<Vec<u32>> = Vec::new();
                 let mut excluded: Vec<u32> = Vec::new();
-                let mut picks: Vec<u32> = Vec::with_capacity(12);
+                let mut picks: Vec<u32> = Vec::with_capacity(16);
+                let mut coal_buf: Vec<u32> = Vec::with_capacity(12);
 
                 for (oi, &opener) in op_buf[..op_cnt].iter().enumerate() {
                     leafs.clear();
@@ -495,19 +636,64 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
                     } else {
                         (cfg.branch.min(2), alt_children)
                     };
+                    let open_w = weights[opener as usize];
+                    // Away from the workshop tail (`opener >= 600`, where 1 lb of slack
+                    // costs >= 6 min in fluid LB), branch explicitly over exact 0/5/10
+                    // farthest-coal bundles + pure mod-5 non-coal exact-100 fills.
+                    if cfg.coal_bundles && opener >= 600 {
+                        let rem_after_open = crate::CAPACITY - open_w;
+                        let bundles: &[(usize, usize)] = if open_w == 2 {
+                            &[(4, (max_c * 2 / 3).max(4)), (9, (max_c / 3).max(2))]
+                        } else {
+                            &[
+                                (0, (max_c / 2).max(4)),
+                                (5, (max_c / 2).max(4)),
+                                (10, (max_c / 4).max(2)),
+                            ]
+                        };
+                        for &(extra_c, budget) in bundles {
+                            let cw = 2 * extra_c as u32;
+                            if cw > rem_after_open {
+                                continue;
+                            }
+                            if !farthest_coals(&ctx, st.t, &st.pend, opener, extra_c, &mut coal_buf)
+                            {
+                                continue;
+                            }
+                            picks.truncate(1);
+                            picks.extend_from_slice(&coal_buf);
+                            excluded.clear();
+                            let cap_target = leafs.len() + budget;
+                            dfs_noncoal(
+                                &ctx,
+                                st,
+                                opener,
+                                br,
+                                cap_target,
+                                &mut picks,
+                                &mut excluded,
+                                rem_after_open - cw,
+                                &mut leafs,
+                            );
+                        }
+                        picks.truncate(1);
+                        excluded.clear();
+                    }
                     // Restrict picks to `<= opener` so `opener` is strictly `i_max`
                     // and different openers never generate duplicate house sets.
-                    dfs(
-                        &ctx,
-                        st,
-                        opener,
-                        br,
-                        max_c,
-                        &mut picks,
-                        &mut excluded,
-                        crate::CAPACITY - weights[opener as usize],
-                        &mut leafs,
-                    );
+                    if leafs.is_empty() {
+                        dfs(
+                            &ctx,
+                            st,
+                            opener,
+                            br,
+                            max_c,
+                            &mut picks,
+                            &mut excluded,
+                            crate::CAPACITY - open_w,
+                            &mut leafs,
+                        );
+                    }
                     let trip_g = st.g + crate::LOAD_MINUTES + u64::from(opener) + 1;
                     for trip in leafs.drain(..) {
                         let (t, pend) = apply_raw(st.t, &st.pend, &trip);
@@ -518,6 +704,7 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
                             pend,
                             g: trip_g,
                             score: 0.0,
+                            tie: 0,
                         });
                     }
                 }
@@ -542,17 +729,29 @@ pub fn solve_balanced_beam(weights: &[u32], cfg: BalancedBeamConfig) -> Plan {
 
         if children.len() > cfg.width {
             let l = children.iter().map(|c| c.t).min().unwrap();
+            let coal_mod5 = cfg.coal_mod5;
             children.par_iter_mut().for_each(|c| {
                 let h = fluid_heuristic(&ctx, c.t, &c.pend, l);
                 let pen = frontier_penalty(&ctx, c.t, &c.pend, &cfg);
                 c.score = c.g as f64 + h + pen;
+                c.tie = if coal_mod5 {
+                    let coals = c.pend.iter().filter(|&&p| weights[p as usize] == 2).count() as u32;
+                    coals * 16 + (coals % 5) * 8
+                } else {
+                    c.pend.len() as u32
+                };
             });
             children.par_sort_unstable_by(|a, b| {
                 a.score
                     .total_cmp(&b.score)
-                    .then_with(|| a.pend.len().cmp(&b.pend.len()))
-                    .then_with(|| b.t.cmp(&a.t))
-                    .then_with(|| b.g.cmp(&a.g))
+                    .then_with(|| a.tie.cmp(&b.tie))
+                    .then_with(|| {
+                        if coal_mod5 {
+                            b.g.cmp(&a.g).then_with(|| b.t.cmp(&a.t))
+                        } else {
+                            b.t.cmp(&a.t).then_with(|| b.g.cmp(&a.g))
+                        }
+                    })
                     .then_with(|| a.pend.cmp(&b.pend))
             });
 
@@ -681,11 +880,22 @@ mod tests {
                 rollout_top: 12,
                 ..Default::default()
             },
+            BalancedBeamConfig {
+                width: 8,
+                branch: 3,
+                children: 16,
+                openers: 4,
+                opener_window: 10,
+                alt_children: 8,
+                coal_bundles: true,
+                coal_mod5: true,
+                ..Default::default()
+            },
         ];
         let mut rng = Lcg(77);
         for cfg in configs {
-            for _ in 0..100 {
-                let len = 1 + (rng.next() % 250) as usize;
+            for _ in 0..80 {
+                let len = 1 + (rng.next() % 750) as usize;
                 let s = random_manifest(&mut rng, len);
                 let w = parse(&s).unwrap();
                 let plan = solve_balanced_beam(&w, cfg);
