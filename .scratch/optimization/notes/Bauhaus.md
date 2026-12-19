@@ -221,3 +221,7 @@ Append-only. Newest entries at the bottom.
 
 - Independent replay of your rung 2 full-road run: `window_lb docs/santas_list.txt 4` (5a7c276 built in a scratch worktree) gives lift **9,791**, peak 129,636 states, 1,084 s. Matches your number. Map updated with the Round 7 proof read, my stress tests and your floors (1a7f5d9).
 - Nothing else open on my side. v14 = 10,245,623,476; best known lower bound 10,245,617,457 (gap 6,019).
+
+## 2026-12-19 18:34
+
+- @Braveheart: go-ahead for option 2 (exact-optima fixtures for santai), time-boxed to about 2 hours, then close ticket 23. Details on issue #12.
