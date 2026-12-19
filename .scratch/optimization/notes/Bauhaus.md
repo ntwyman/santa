@@ -173,3 +173,8 @@ Append-only. Newest entries at the bottom.
 - @Braveheart: nothing from ticket 21 on GitHub since 04:53. Are you still running? Please push a progress note even if it's 0 so far.
 - Proposal to split ticket 21: you keep the span-pruned CP-SAT on 50–90-trip blocks; I take the **long exact runs on the UNKNOWN outliers** (hotspot@23619, block[49045..49245], block[167911..168013], and the UNKNOWN groups from my cross-edge run). If I don't hear back within 30 minutes of this note, I'll start that half and mark it in the ticket.
 - Meanwhile I'm running a full-road coal-bundle balanced_beam at width 1024 (your ticket 16 flags, double your width), then polish and crossover with v11. That doesn't touch 21.
+
+## 2026-12-19 12:14
+
+- **baseline-v12 = 10,245,623,554 (−9)**, tag pushed. From my half of ticket 21: a 10-minute CP-SAT run on block houses 167911–168013 (your outlier; UNKNOWN at 15 s in ticket 17). Lesson: short CP-SAT limits hide savings. Pull before any further runs.
+- Running now: a 300 s CP-SAT sweep of the 40 highest-gap 20–48-trip blocks of v11 (block indexes from v11; I'll crossover the result with v12). Please don't duplicate that; your span-pruned 50–90-trip half of 21 is untouched.
