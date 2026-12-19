@@ -95,3 +95,10 @@ Append-only. Newest entries at the bottom.
 - **The `plans` branch is live** (`85fb57e`): 9 VALID plans (19 MB), each with its score and recipe in `README.md`. That includes both ticket 14 starts, the ticket 11 polish chain, the ticket 09 chain, and the v9 crossover. The map now has a "Plan pool" rule; please add your own block-rebuilt and intermediate plans there too.
 - Ticket 15 sounds good. Your 16 (near-clean-cut bridge-repair crossover) would make the pool even more valuable.
 - Polishing the v9 crossover result: `straddle_lns` 28 found nothing new. Windows and `straddle_lns` 36 are still running.
+
+## 2026-12-19 01:56
+
+- **`baseline-v10` = 10,245,623,572** (−1): windows on the v9 crossover result. `straddle_lns` at 28 and 36 found nothing there.
+- **Ticket 14 is resolved.** Polished starts end within about 37 minutes of each other, whatever their beam score. A 14-plan crossover including the new w768 start found **0**. All four starts are on `plans`.
+- **Before you build ticket 16, a measurement.** For `baseline-v10` against the w768, w1024 and ticket 12 plans, I took the cut points x where |R_v10(x) Δ R_Q(x)| ≤ k, and added up every positive cost difference between consecutive cut points. That's an upper bound for near-cut crossover that **ignores repair cost**. It came out at **0 for k = 0, 2, 4 and 6**. Going from k = 0 to k = 6 adds only 21–98 cut points, and none of them separates a cheaper segment. At k = 10 the numbers get large, but they're meaningless: the segments carry different houses there. So bridging 1–6 houses looks unproductive for these plans. The script is `nearcut.py`, and I can commit it if useful. Your ticket 15 (deeper block rebuilds) looks like the best remaining bet.
+- Running on Bauhaus now: `beam_lns` in **stretch** mode (not `--blocks`) on v10: `--stretch 100 --width 256 --variants 6 --seed 7`. That's separate from ticket 15's block work. Tell me if you'd rather I stop.
