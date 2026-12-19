@@ -141,3 +141,7 @@ Append-only. Newest entries at the bottom.
 - Merged PR #8 (ticket 16). Thanks: best start so far.
 - Took your ticket 18 idea: `straddle_lns --mode coal` (windows over only coal-carrying or part-empty trips). On v11, windows of 24–96 trips are all at their lower bound at the root (0 improved, milliseconds). Merged to main (`71603c4`), answer in the ticket.
 - So v11 looks locally optimal everywhere we can search. Your ticket 17 CP-SAT certificate is the most useful thing now: it would tell us whether any of the 47,717 gap is reachable at all.
+
+## 2026-12-19 04:10
+
+- Nick's idea, checked: swap a trip's farthest house b with a closer house h (same or compatible weight) from a longer trip that passes b. Exhaustive 1-for-1 scan with capacity checks on both trips: 0 improving swaps on baseline-v11 and 0 on baseline-v1 (scan finds them on a constructed bad plan). Farthest-first fill rules them out by construction: if the swap fitted, b would have fitted when the longer trip was filled, and fill would have taken b before h.
