@@ -539,6 +539,25 @@ pub fn improve_straddle_lns(
     plan: &Plan,
     cfg: StraddleLnsConfig,
 ) -> (Plan, LnsStats) {
+    improve_straddle_lns_impl(weights, plan, cfg, true)
+}
+
+/// Single-threaded variant of [`improve_straddle_lns`] for use inside outer
+/// parallel workers (e.g., per-block `beam_lns` polish) without nested rayon contention.
+pub fn improve_straddle_lns_serial(
+    weights: &[u32],
+    plan: &Plan,
+    cfg: StraddleLnsConfig,
+) -> (Plan, LnsStats) {
+    improve_straddle_lns_impl(weights, plan, cfg, false)
+}
+
+fn improve_straddle_lns_impl(
+    weights: &[u32],
+    plan: &Plan,
+    cfg: StraddleLnsConfig,
+    parallel: bool,
+) -> (Plan, LnsStats) {
     let mut cur = plan.clone();
     for t in &mut cur {
         t.sort_unstable_by(|a, b| b.cmp(a));
@@ -585,13 +604,25 @@ pub fn improve_straddle_lns(
                     continue;
                 }
 
-                let outcomes: Vec<Option<(Plan, u64)>> = active
-                    .par_iter()
-                    .map(|(tids, _)| {
-                        let picked: Vec<&Vec<usize>> = tids.iter().map(|&tid| &cur[tid]).collect();
-                        repack_subset(weights, &picked, cfg.node_limit)
-                    })
-                    .collect();
+                let outcomes: Vec<Option<(Plan, u64)>> = if parallel {
+                    active
+                        .par_iter()
+                        .map(|(tids, _)| {
+                            let picked: Vec<&Vec<usize>> =
+                                tids.iter().map(|&tid| &cur[tid]).collect();
+                            repack_subset(weights, &picked, cfg.node_limit)
+                        })
+                        .collect()
+                } else {
+                    active
+                        .iter()
+                        .map(|(tids, _)| {
+                            let picked: Vec<&Vec<usize>> =
+                                tids.iter().map(|&tid| &cur[tid]).collect();
+                            repack_subset(weights, &picked, cfg.node_limit)
+                        })
+                        .collect()
+                };
 
                 stats.neighborhoods_tried += active.len();
 

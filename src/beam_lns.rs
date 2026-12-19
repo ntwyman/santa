@@ -18,7 +18,17 @@ use rayon::prelude::*;
 
 use crate::crossover::crossover_plans;
 use crate::repack::{WindowOptions, repack_windows};
+use crate::straddle_lns::{NeighborhoodMode, StraddleLnsConfig, improve_straddle_lns_serial};
 use crate::{CAPACITY, LOAD_MINUTES, Plan};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariantPreset {
+    /// Original Ticket 12 6-variant bank.
+    Default,
+    /// Ticket 15 high-opener / wide-fanout 8-variant bank aimed at escaping
+    /// `openers=3, opener_window=6` and `openers=4, opener_window=8` basins.
+    Deep,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TieBreak {
@@ -28,6 +38,9 @@ pub enum TieBreak {
     CoalFirst,
     /// Prefer clearing heavy (35/40/45 lb) houses from `pend` first.
     HeavyFirst,
+    /// Prefer 0 / mod-5 coal houses in `pend` without penalizing non-coal `pend`
+    /// created by deep-reaching 5-coal bundles.
+    CoalMod5,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -44,6 +57,9 @@ pub struct SubsetBeamConfig {
     pub seed: u64,
     /// When true and stretch total weight is a multiple of 100, prefer exact-100 leaf trips.
     pub prefer_exact_100: bool,
+    /// When true (and exact-100 applies), branch explicitly over atomic 0/5/10 farthest-coal
+    /// bundles (or 4/9 extra coals for a coal opener) + non-coal mod-5 DFS.
+    pub coal_bundles: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -72,6 +88,17 @@ pub struct BeamLnsConfig {
     pub max_block_trips: usize,
     /// In zero-straddle mode, also try merging adjacent block pairs (breaking old cuts).
     pub merge_pairs: bool,
+    /// In zero-straddle mode, run ONLY merged adjacent block pairs (both parities).
+    pub pairs_only: bool,
+    /// Variant preset (`Default` = 6 variants, `Deep` = 8 high-opener variants).
+    pub preset: VariantPreset,
+    /// If > 0, run serial in-block `straddle_lns` with this `max_trips` on Stage-2
+    /// survivors and winning crossover hybrids.
+    pub polish_straddle_trips: usize,
+    /// Node budget per neighborhood for in-block `straddle_lns` polish.
+    pub polish_straddle_nodes: u64,
+    /// If > 0, sort active blocks by internal fluid-LB gap descending and run only top N.
+    pub top_blocks: usize,
     /// Print progress to stderr.
     pub verbose: bool,
 }
@@ -91,6 +118,11 @@ impl Default for BeamLnsConfig {
             min_block_trips: 31,
             max_block_trips: 500,
             merge_pairs: false,
+            pairs_only: false,
+            preset: VariantPreset::Default,
+            polish_straddle_trips: 0,
+            polish_straddle_nodes: 1_000_000,
+            top_blocks: 0,
             verbose: false,
         }
     }
@@ -101,7 +133,7 @@ pub struct BeamLnsStats {
     pub stretches_tried: usize,
     pub stretches_improved: usize,
     pub minutes_saved: u64,
-    pub wins_by_variant: [usize; 6],
+    pub wins_by_variant: Vec<usize>,
 }
 
 const NONE: u32 = u32::MAX;
@@ -279,6 +311,146 @@ fn sub_options(
     len
 }
 
+/// Collect the `need` farthest available coal houses (`w == 2`, class 0) strictly
+/// below `max_local`. By the Farthest-Coal-Bundle Dominance Theorem, when a trip
+/// with fixed opener `max_local` takes `k` additional coal houses, taking the `k`
+/// farthest available coal houses `< max_local` is provably dominant.
+fn farthest_coals(
+    ctx: &SubCtx,
+    t: u32,
+    pend: &[u32],
+    max_local: u32,
+    need: usize,
+    out: &mut Vec<u32>,
+) -> bool {
+    out.clear();
+    if need == 0 {
+        return true;
+    }
+    for &p in pend {
+        if p < max_local && ctx.w[p as usize] == 2 {
+            out.push(p);
+            if out.len() == need {
+                return true;
+            }
+        }
+    }
+    let mut cur = t.min(max_local);
+    while out.len() < need {
+        let c = ctx.prev[cur as usize][0];
+        if c == NONE {
+            return false;
+        }
+        out.push(c);
+        cur = c;
+    }
+    true
+}
+
+/// Non-coal variant of [`sub_options`] (classes `1..10`, all multiples of 5 lbs)
+/// used after an exact 0/5/10-coal bundle has been pre-selected.
+#[allow(clippy::too_many_arguments)]
+fn sub_options_noncoal(
+    ctx: &SubCtx,
+    t: u32,
+    pend: &[u32],
+    max_local: u32,
+    picks: &[u32],
+    excluded: &[u32],
+    cap: u32,
+    out: &mut [(u32, u32); 10],
+) -> usize {
+    let mut found = [NONE; 10];
+    for &p in pend {
+        if p >= max_local {
+            continue;
+        }
+        let c = class(ctx.w[p as usize]);
+        if c == 0 {
+            continue;
+        }
+        if found[c] == NONE && !picks.contains(&p) && !excluded.contains(&p) {
+            found[c] = p;
+        }
+    }
+    let t_cap = t.min(max_local) as usize;
+    let mut len = 0usize;
+    for c in 1..10 {
+        let w = ctx.class_w[c];
+        if w > cap {
+            continue;
+        }
+        let mut p = found[c];
+        if p == NONE {
+            p = ctx.prev[t_cap][c];
+            while p != NONE && (picks.contains(&p) || excluded.contains(&p)) {
+                p = ctx.prev[p as usize][c];
+            }
+        }
+        if p != NONE {
+            out[len] = (p, w);
+            len += 1;
+        }
+    }
+    out[..len].sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    len
+}
+
+/// Exact-100 non-coal DFS after a coal bundle (0, 5, or 10 total coals) is fixed.
+#[allow(clippy::too_many_arguments)]
+fn sub_dfs_noncoal(
+    ctx: &SubCtx,
+    st: &SubState,
+    max_local: u32,
+    branch: usize,
+    max_total_exact: usize,
+    picks: &mut Vec<u32>,
+    excluded: &mut Vec<u32>,
+    cap: u32,
+    exact_leaves: &mut Vec<Vec<u32>>,
+) {
+    if exact_leaves.len() >= max_total_exact {
+        return;
+    }
+    if cap == 0 {
+        let mut trip = picks.clone();
+        trip.sort_unstable_by(|a, b| b.cmp(a));
+        exact_leaves.push(trip);
+        return;
+    }
+    let mut opts = [(0u32, 0u32); 10];
+    let n_opts =
+        sub_options_noncoal(ctx, st.t, &st.pend, max_local, picks, excluded, cap, &mut opts);
+    if n_opts == 0 {
+        return;
+    }
+    let mark = excluded.len();
+    let take = n_opts.min(branch);
+    for i in 0..take {
+        let (p, w) = opts[i];
+        if i > 0 {
+            excluded.push(opts[i - 1].0);
+        }
+        picks.push(p);
+        sub_dfs_noncoal(
+            ctx,
+            st,
+            max_local,
+            branch,
+            max_total_exact,
+            picks,
+            excluded,
+            cap - w,
+            exact_leaves,
+        );
+        picks.pop();
+        if exact_leaves.len() >= max_total_exact {
+            break;
+        }
+    }
+    excluded.truncate(mark);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sub_dfs(
     ctx: &SubCtx,
@@ -414,6 +586,10 @@ fn tie_metric(ctx: &SubCtx, pend: &[u32], tb: TieBreak) -> u32 {
         TieBreak::PendLen => pend.len() as u32,
         TieBreak::CoalFirst => pend.iter().filter(|&&p| ctx.w[p as usize] == 2).count() as u32 * 4 + pend.len() as u32,
         TieBreak::HeavyFirst => pend.iter().filter(|&&p| ctx.w[p as usize] >= 35).count() as u32 * 4 + pend.len() as u32,
+        TieBreak::CoalMod5 => {
+            let coals = pend.iter().filter(|&&p| ctx.w[p as usize] == 2).count() as u32;
+            coals * 16 + (coals % 5) * 8
+        }
     }
 }
 
@@ -465,7 +641,8 @@ pub fn solve_subset_beam(weights: &[u32], houses_sorted: &[usize], cfg: SubsetBe
     let mut exact_leaves: Vec<Vec<u32>> = Vec::new();
     let mut other_leaves: Vec<Vec<u32>> = Vec::new();
     let mut excluded: Vec<u32> = Vec::new();
-    let mut picks: Vec<u32> = Vec::with_capacity(12);
+    let mut picks: Vec<u32> = Vec::with_capacity(16);
+    let mut coal_buf: Vec<u32> = Vec::with_capacity(12);
     let mut op_buf = [0u32; 10];
 
     while beam.iter().any(|s| s.top().is_some()) {
@@ -495,19 +672,62 @@ pub fn solve_subset_beam(weights: &[u32], houses_sorted: &[usize], cfg: SubsetBe
                 } else {
                     (cfg.branch.min(2), cfg.alt_children.max(4))
                 };
-                sub_dfs(
-                    &ctx,
-                    st,
-                    opener,
-                    br,
-                    max_c,
-                    &mut picks,
-                    &mut excluded,
-                    CAPACITY - ctx.w[opener as usize],
-                    &mut exact_leaves,
-                    &mut other_leaves,
-                    prefer_exact_100,
-                );
+                let open_w = ctx.w[opener as usize];
+                if cfg.coal_bundles && prefer_exact_100 {
+                    let rem_after_open = CAPACITY - open_w;
+                    let bundles: &[(usize, usize)] = if open_w == 2 {
+                        // Coal opener: must add 4 or 9 more coals for coal % 5 == 0.
+                        &[(4, (max_c * 2 / 3).max(4)), (9, (max_c / 3).max(2))]
+                    } else {
+                        // Non-coal opener: explicitly try 0, 5, and 10 farthest coals!
+                        &[
+                            (0, (max_c / 2).max(4)),
+                            (5, (max_c / 2).max(4)),
+                            (10, (max_c / 4).max(2)),
+                        ]
+                    };
+                    for &(extra_c, budget) in bundles {
+                        let cw = 2 * extra_c as u32;
+                        if cw > rem_after_open {
+                            continue;
+                        }
+                        if !farthest_coals(&ctx, st.t, &st.pend, opener, extra_c, &mut coal_buf) {
+                            continue;
+                        }
+                        picks.truncate(1);
+                        picks.extend_from_slice(&coal_buf);
+                        excluded.clear();
+                        let cap_target = exact_leaves.len() + budget;
+                        sub_dfs_noncoal(
+                            &ctx,
+                            st,
+                            opener,
+                            br,
+                            cap_target,
+                            &mut picks,
+                            &mut excluded,
+                            rem_after_open - cw,
+                            &mut exact_leaves,
+                        );
+                    }
+                    picks.truncate(1);
+                    excluded.clear();
+                }
+                if exact_leaves.is_empty() {
+                    sub_dfs(
+                        &ctx,
+                        st,
+                        opener,
+                        br,
+                        max_c,
+                        &mut picks,
+                        &mut excluded,
+                        CAPACITY - open_w,
+                        &mut exact_leaves,
+                        &mut other_leaves,
+                        prefer_exact_100,
+                    );
+                }
                 let trip_g = st.g + LOAD_MINUTES + u64::from(ctx.road[opener as usize]) + 1;
                 let use_exact_only = prefer_exact_100 && !exact_leaves.is_empty();
                 let iter_a = exact_leaves.drain(..);
@@ -562,12 +782,18 @@ pub fn solve_subset_beam(weights: &[u32], houses_sorted: &[usize], cfg: SubsetBe
                 c.score = c.g as f64 + h + jit;
                 c.tie = tie_metric(&ctx, &c.pend, cfg.tie_break);
             }
+            let coal_mod5 = cfg.tie_break == TieBreak::CoalMod5;
             children.sort_unstable_by(|a, b| {
                 a.score
                     .total_cmp(&b.score)
                     .then_with(|| a.tie.cmp(&b.tie))
-                    .then_with(|| b.t.cmp(&a.t))
-                    .then_with(|| b.g.cmp(&a.g))
+                    .then_with(|| {
+                        if coal_mod5 {
+                            b.g.cmp(&a.g).then_with(|| b.t.cmp(&a.t))
+                        } else {
+                            b.t.cmp(&a.t).then_with(|| b.g.cmp(&a.g))
+                        }
+                    })
                     .then_with(|| a.pend.cmp(&b.pend))
             });
             children.truncate(cfg.width);
@@ -628,87 +854,246 @@ fn fluid_lb_subset(weights: &[u32], houses_sorted: &[usize]) -> u64 {
     LOAD_MINUTES * suf[0].div_ceil(cap) + dist
 }
 
-fn variant_configs(w: usize, seed: u64, n_variants: usize) -> Vec<SubsetBeamConfig> {
-    let all = [
-        SubsetBeamConfig {
-            width: w,
-            branch: 3,
-            children: 32,
-            openers: 3,
-            opener_window: 6,
-            alt_children: 16,
-            tie_break: TieBreak::PendLen,
-            jitter: 0.0,
-            seed,
-            prefer_exact_100: true,
-        },
-        SubsetBeamConfig {
-            width: w,
-            branch: 3,
-            children: 32,
-            openers: 4,
-            opener_window: 10,
-            alt_children: 16,
-            tie_break: TieBreak::PendLen,
-            jitter: 0.0,
-            seed: seed.wrapping_add(1),
-            prefer_exact_100: true,
-        },
-        SubsetBeamConfig {
-            width: w,
-            branch: 4,
-            children: 48,
-            openers: 3,
-            opener_window: 8,
-            alt_children: 20,
-            tie_break: TieBreak::CoalFirst,
-            jitter: 0.0,
-            seed: seed.wrapping_add(2),
-            prefer_exact_100: true,
-        },
-        SubsetBeamConfig {
-            width: w,
-            branch: 3,
-            children: 32,
-            openers: 2,
-            opener_window: 5,
-            alt_children: 16,
-            tie_break: TieBreak::HeavyFirst,
-            jitter: 0.0,
-            seed: seed.wrapping_add(3),
-            prefer_exact_100: false,
-        },
-        SubsetBeamConfig {
-            width: w,
-            branch: 3,
-            children: 32,
-            openers: 3,
-            opener_window: 8,
-            alt_children: 16,
-            tie_break: TieBreak::PendLen,
-            jitter: 0.35,
-            seed: seed.wrapping_mul(6364136223846793005).wrapping_add(11),
-            prefer_exact_100: true,
-        },
-        SubsetBeamConfig {
-            width: w,
-            branch: 3,
-            children: 32,
-            openers: 4,
-            opener_window: 9,
-            alt_children: 16,
-            tie_break: TieBreak::CoalFirst,
-            jitter: 0.65,
-            seed: seed.wrapping_mul(2862933555777941757).wrapping_add(29),
-            prefer_exact_100: true,
-        },
-    ];
-    all[..n_variants.clamp(1, all.len())].to_vec()
+fn variant_configs(
+    preset: VariantPreset,
+    w: usize,
+    seed: u64,
+    n_variants: usize,
+) -> Vec<SubsetBeamConfig> {
+    let all: Vec<SubsetBeamConfig> = match preset {
+        VariantPreset::Default => vec![
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 3,
+                opener_window: 6,
+                alt_children: 16,
+                tie_break: TieBreak::PendLen,
+                jitter: 0.0,
+                seed,
+                prefer_exact_100: true,
+                coal_bundles: false,
+            },
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 4,
+                opener_window: 10,
+                alt_children: 16,
+                tie_break: TieBreak::PendLen,
+                jitter: 0.0,
+                seed: seed.wrapping_add(1),
+                prefer_exact_100: true,
+                coal_bundles: false,
+            },
+            SubsetBeamConfig {
+                width: w,
+                branch: 4,
+                children: 48,
+                openers: 3,
+                opener_window: 8,
+                alt_children: 20,
+                tie_break: TieBreak::CoalFirst,
+                jitter: 0.0,
+                seed: seed.wrapping_add(2),
+                prefer_exact_100: true,
+                coal_bundles: false,
+            },
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 2,
+                opener_window: 5,
+                alt_children: 16,
+                tie_break: TieBreak::HeavyFirst,
+                jitter: 0.0,
+                seed: seed.wrapping_add(3),
+                prefer_exact_100: false,
+                coal_bundles: false,
+            },
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 3,
+                opener_window: 8,
+                alt_children: 16,
+                tie_break: TieBreak::PendLen,
+                jitter: 0.35,
+                seed: seed.wrapping_mul(6364136223846793005).wrapping_add(11),
+                prefer_exact_100: true,
+                coal_bundles: false,
+            },
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 4,
+                opener_window: 9,
+                alt_children: 16,
+                tie_break: TieBreak::CoalFirst,
+                jitter: 0.65,
+                seed: seed.wrapping_mul(2862933555777941757).wrapping_add(29),
+                prefer_exact_100: true,
+                coal_bundles: false,
+            },
+        ],
+        VariantPreset::Deep => vec![
+            // V0: Exact 5-coal-bundle super-item + CoalMod5 tie-break (4 openers, window 10)
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 4,
+                opener_window: 10,
+                alt_children: 16,
+                tie_break: TieBreak::CoalMod5,
+                jitter: 0.0,
+                seed,
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V1: Exact 5-coal-bundle + PendLen tie-break (4 openers, window 10)
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 4,
+                opener_window: 10,
+                alt_children: 16,
+                tie_break: TieBreak::PendLen,
+                jitter: 0.0,
+                seed: seed.wrapping_add(1),
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V2: Exact 5-coal-bundle + CoalMod5 (5 openers, window 12)
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 36,
+                openers: 5,
+                opener_window: 12,
+                alt_children: 18,
+                tie_break: TieBreak::CoalMod5,
+                jitter: 0.0,
+                seed: seed.wrapping_add(2),
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V3: Exact 5-coal-bundle + CoalMod5 (5 openers, deep window 16)
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 36,
+                openers: 5,
+                opener_window: 16,
+                alt_children: 20,
+                tie_break: TieBreak::CoalMod5,
+                jitter: 0.0,
+                seed: seed.wrapping_add(3),
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V4: Exact 5-coal-bundle + wide fanout (branch=4, children=48, 4 openers, window 12)
+            SubsetBeamConfig {
+                width: w,
+                branch: 4,
+                children: 48,
+                openers: 4,
+                opener_window: 12,
+                alt_children: 20,
+                tie_break: TieBreak::CoalMod5,
+                jitter: 0.0,
+                seed: seed.wrapping_add(4),
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V5: Exact 5-coal-bundle + PendLen + wide fanout (5 openers, window 14)
+            SubsetBeamConfig {
+                width: w,
+                branch: 4,
+                children: 48,
+                openers: 5,
+                opener_window: 14,
+                alt_children: 20,
+                tie_break: TieBreak::PendLen,
+                jitter: 0.0,
+                seed: seed.wrapping_add(5),
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V6: Jittered 5-coal-bundle + CoalMod5 (4/10)
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 4,
+                opener_window: 10,
+                alt_children: 16,
+                tie_break: TieBreak::CoalMod5,
+                jitter: 0.35,
+                seed: seed.wrapping_mul(6364136223846793005).wrapping_add(11),
+                prefer_exact_100: true,
+                coal_bundles: true,
+            },
+            // V7: Ticket 12 champion control (non-bundled 4/10 PendLen)
+            SubsetBeamConfig {
+                width: w,
+                branch: 3,
+                children: 32,
+                openers: 4,
+                opener_window: 10,
+                alt_children: 16,
+                tie_break: TieBreak::PendLen,
+                jitter: 0.0,
+                seed: seed.wrapping_add(7),
+                prefer_exact_100: true,
+                coal_bundles: false,
+            },
+        ],
+    };
+    let take = n_variants.clamp(1, all.len());
+    all.into_iter().take(take).collect()
+}
+
+/// Run serial `straddle_lns` on a contiguous road block `[lo_road..=hi_road]`
+/// by shifting indices down to `0..=(hi_road - lo_road)`.
+fn polish_block_straddle(
+    weights: &[u32],
+    plan: Plan,
+    lo_road: usize,
+    hi_road: usize,
+    max_trips: usize,
+    node_limit: u64,
+) -> Plan {
+    let sub_w = &weights[lo_road..=hi_road];
+    let shifted: Plan = plan
+        .into_iter()
+        .map(|tr| tr.into_iter().map(|h| h - lo_road).collect())
+        .collect();
+    let scfg = StraddleLnsConfig {
+        mode: NeighborhoodMode::All,
+        max_trips,
+        min_excess: 1,
+        min_span: 25,
+        node_limit,
+        passes: 2,
+    };
+    let (pol_shifted, _) = improve_straddle_lns_serial(sub_w, &shifted, scfg);
+    pol_shifted
+        .into_iter()
+        .map(|tr| tr.into_iter().map(|h| h + lo_road).collect())
+        .collect()
 }
 
 /// Ruin & recreate a single stretch of trips with diverse multi-opener beams +
-/// immediate local `repack_windows` polish. Returns `Some((new_trips, saved, winner_variant))`
-/// only when strictly cheaper than the incumbent stretch.
+/// immediate local `repack_windows` (and optional in-block `straddle_lns`) polish.
+/// Returns `Some((new_trips, saved, winner_variant))` only when strictly cheaper
+/// than the incumbent stretch.
 fn recreate_stretch(
     weights: &[u32],
     trips: &[Vec<usize>],
@@ -723,9 +1108,13 @@ fn recreate_stretch(
         return None;
     }
 
-    let variants = variant_configs(cfg.beam_width, pass_seed, cfg.variants);
+    let lo_road = houses[0];
+    let hi_road = *houses.last().unwrap();
+    let is_contiguous = hi_road - lo_road + 1 == houses.len();
+
+    let variants = variant_configs(cfg.preset, cfg.beam_width, pass_seed, cfg.variants);
     // Two-stage polish: fast 8,12 polish on all variants, then deep polish
-    // (16, 20, ...) only on the top 2 Stage-1 survivors close to `before`.
+    // (16, 20, 24 + optional straddle_lns) on the top 3 Stage-1 survivors close to `before`.
     let fast_sizes: Vec<usize> = cfg.polish_windows.iter().copied().filter(|&k| k <= 12).collect();
     let deep_sizes: Vec<usize> = cfg.polish_windows.iter().copied().filter(|&k| k > 12).collect();
     let fast_opts = WindowOptions {
@@ -766,12 +1155,29 @@ fn recreate_stretch(
     for (idx, (c1, vi, plan1)) in stage1.into_iter().enumerate() {
         let mut final_plan = plan1;
         let mut final_cost = c1;
-        // Deep polish on top 2 variants if within 20 min of incumbent (or already beating it).
-        if !deep_opts.sizes.is_empty() && idx < 2 && c1 <= best_cost + 20 {
+        // Deep window polish on top 3 variants within 40 min of incumbent.
+        if !deep_opts.sizes.is_empty() && idx < 3 && c1 <= best_cost + 40 {
             let (polished2, _, _) = repack_windows(weights, final_plan, &deep_opts);
             let c2: u64 = polished2.iter().map(|t| trip_cost(t)).sum();
             final_plan = polished2;
             final_cost = c2;
+        }
+        // Optional in-block straddle_lns polish on close survivors before comparing / crossing.
+        if cfg.polish_straddle_trips > 0
+            && is_contiguous
+            && idx < 3
+            && final_cost <= best_cost + 15
+            && final_cost > flb
+        {
+            final_plan = polish_block_straddle(
+                weights,
+                final_plan,
+                lo_road,
+                hi_road,
+                cfg.polish_straddle_trips,
+                cfg.polish_straddle_nodes,
+            );
+            final_cost = final_plan.iter().map(|t| trip_cost(t)).sum();
         }
         if final_cost < best_cost {
             best_cost = final_cost;
@@ -786,48 +1192,53 @@ fn recreate_stretch(
 
     // In-block exact clean-cut crossover across incumbent + all recreated variants!
     // Only valid when the block is a contiguous road interval `[a..b)` (zero-straddle block).
-    if best_cost > flb && pool_for_xover.len() >= 2 {
-        let lo_road = houses[0];
-        let hi_road = *houses.last().unwrap();
-        let is_contiguous = hi_road - lo_road + 1 == houses.len();
-        if is_contiguous {
-            let sub_w = &weights[lo_road..=hi_road];
-            let shifted: Vec<Plan> = pool_for_xover
-                .iter()
-                .map(|pl| {
-                    pl.iter()
-                        .map(|tr| tr.iter().map(|&h| h - lo_road).collect())
-                        .collect()
-                })
-                .collect();
-            let (x_shifted, x_stats) = crossover_plans(sub_w, &shifted);
-            // Convert shifted score back to full-road score: each trip shifts by +lo_road.
-            let x_plan: Plan = x_shifted
-                .into_iter()
-                .map(|tr| tr.into_iter().map(|h| h + lo_road).collect())
-                .collect();
-            let x_cost: u64 = x_plan.iter().map(|t| trip_cost(t)).sum();
-            if x_cost < best_cost && x_stats.switches > 0 {
-                // Polish the stitched crossover boundary with fast windows!
-                let (x_pol, _, _) = if !cfg.polish_windows.is_empty() {
-                    repack_windows(
-                        weights,
-                        x_plan,
-                        &WindowOptions {
-                            sizes: cfg.polish_windows.clone(),
-                            node_limit: cfg.polish_nodes.min(100_000),
-                            threads: 1,
-                            verbose: false,
-                        },
-                    )
-                } else {
-                    (x_plan, 0, 0)
-                };
-                let xc2: u64 = x_pol.iter().map(|t| trip_cost(t)).sum();
-                if xc2 < best_cost {
-                    best_cost = xc2;
-                    best_plan = Some(x_pol);
-                }
+    if best_cost > flb && is_contiguous && pool_for_xover.len() >= 2 {
+        let sub_w = &weights[lo_road..=hi_road];
+        let shifted: Vec<Plan> = pool_for_xover
+            .iter()
+            .map(|pl| {
+                pl.iter()
+                    .map(|tr| tr.iter().map(|&h| h - lo_road).collect())
+                    .collect()
+            })
+            .collect();
+        let (x_shifted, x_stats) = crossover_plans(sub_w, &shifted);
+        // Convert shifted score back to full-road score: each trip shifts by +lo_road.
+        let x_plan: Plan = x_shifted
+            .into_iter()
+            .map(|tr| tr.into_iter().map(|h| h + lo_road).collect())
+            .collect();
+        let x_cost: u64 = x_plan.iter().map(|t| trip_cost(t)).sum();
+        if x_cost < best_cost && x_stats.switches > 0 {
+            // Polish the stitched crossover boundary with windows + optional straddle_lns!
+            let (mut x_pol, _, _) = if !cfg.polish_windows.is_empty() {
+                repack_windows(
+                    weights,
+                    x_plan,
+                    &WindowOptions {
+                        sizes: cfg.polish_windows.clone(),
+                        node_limit: cfg.polish_nodes.min(150_000),
+                        threads: 1,
+                        verbose: false,
+                    },
+                )
+            } else {
+                (x_plan, 0, 0)
+            };
+            if cfg.polish_straddle_trips > 0 {
+                x_pol = polish_block_straddle(
+                    weights,
+                    x_pol,
+                    lo_road,
+                    hi_road,
+                    cfg.polish_straddle_trips,
+                    cfg.polish_straddle_nodes,
+                );
+            }
+            let xc2: u64 = x_pol.iter().map(|t| trip_cost(t)).sum();
+            if xc2 < best_cost {
+                best_cost = xc2;
+                best_plan = Some(x_pol);
             }
         }
     }
@@ -876,14 +1287,27 @@ pub fn improve_beam_lns(
     }
     cur.sort_unstable_by_key(|t| t[0]);
 
-    let mut stats = BeamLnsStats::default();
+    let max_v = match cfg.preset {
+        VariantPreset::Default => 6,
+        VariantPreset::Deep => 8,
+    };
+    let mut stats = BeamLnsStats {
+        wins_by_variant: vec![0; cfg.variants.clamp(1, max_v)],
+        ..Default::default()
+    };
     let mut dead_keys: HashSet<Vec<usize>> = HashSet::new();
     let s = cfg.stretch_trips.max(4);
 
     for pass in 0..cfg.passes {
         let pass_start_saved = stats.minutes_saved;
         let round_kinds: Vec<usize> = if cfg.zero_straddle_blocks {
-            if cfg.merge_pairs { vec![0, 1, 2] } else { vec![0] }
+            if cfg.pairs_only {
+                vec![1, 2]
+            } else if cfg.merge_pairs {
+                vec![0, 1, 2]
+            } else {
+                vec![0]
+            }
         } else {
             vec![0, s / 2]
         };
@@ -935,7 +1359,7 @@ pub fn improve_beam_lns(
                 r
             };
 
-            let active: Vec<(usize, usize, Vec<usize>)> = ranges
+            let mut active: Vec<(usize, usize, Vec<usize>, u64)> = ranges
                 .into_iter()
                 .filter_map(|(lo, hi)| {
                     let mut hkey: Vec<usize> =
@@ -944,7 +1368,13 @@ pub fn improve_beam_lns(
                     if dead_keys.contains(&hkey) {
                         None
                     } else {
-                        Some((lo, hi, hkey))
+                        let before: u64 = cur[lo..hi].iter().map(|t| trip_cost(t)).sum();
+                        let gap = before.saturating_sub(fluid_lb_subset(weights, &hkey));
+                        if gap < cfg.min_stretch_gap {
+                            None
+                        } else {
+                            Some((lo, hi, hkey, gap))
+                        }
                     }
                 })
                 .collect();
@@ -953,21 +1383,35 @@ pub fn improve_beam_lns(
                 continue;
             }
 
+            // Priority / LPT ordering: largest gap (or largest block) first for
+            // `--top N` selection and optimal multi-core load balancing.
+            if cfg.top_blocks > 0 {
+                active.sort_unstable_by_key(|&(lo, hi, _, gap)| {
+                    std::cmp::Reverse((gap, hi - lo))
+                });
+                active.truncate(cfg.top_blocks);
+            } else {
+                active.sort_unstable_by_key(|&(lo, hi, _, gap)| {
+                    std::cmp::Reverse((hi - lo, gap))
+                });
+            }
+
             let pass_seed = cfg
                 .seed
                 .wrapping_add((pass as u64) * 1009 + (oi as u64) * 137);
 
             let done_cnt = AtomicUsize::new(0);
             let total_cnt = active.len();
+            let report_every = if total_cnt <= 200 { 20 } else if total_cnt <= 600 { 50 } else { 150 };
             let verbose = cfg.verbose;
 
             let outcomes: Vec<Option<(Plan, u64, usize)>> = active
                 .par_iter()
-                .map(|(lo, hi, _)| {
+                .map(|(lo, hi, _, _)| {
                     let res = recreate_stretch(weights, &cur[*lo..*hi], cfg, pass_seed ^ (*lo as u64));
                     if verbose {
                         let d = done_cnt.fetch_add(1, Ordering::Relaxed) + 1;
-                        if d.is_multiple_of(150) || d == total_cnt {
+                        if d.is_multiple_of(report_every) || d == total_cnt {
                             eprintln!("    pass {pass} offset {offset}: {d}/{total_cnt} stretches done");
                         }
                     }
@@ -983,7 +1427,7 @@ pub fn improve_beam_lns(
             let mut round_saved = 0u64;
             let mut round_wins = 0usize;
 
-            for ((lo, hi, hkey), out) in active.into_iter().zip(outcomes) {
+            for ((lo, hi, hkey, _), out) in active.into_iter().zip(outcomes) {
                 if let Some((new_trips, saved, vi)) = out {
                     any_changed = true;
                     round_saved += saved;
@@ -1071,6 +1515,7 @@ mod tests {
             jitter: 0.25,
             seed: 7,
             prefer_exact_100: true,
+            coal_bundles: true,
         };
         for _ in 0..80 {
             let len = 40 + (rng.next() % 180) as usize;
@@ -1123,6 +1568,47 @@ mod tests {
             for t in &after_plan {
                 assert!(t.windows(2).all(|p| p[0] > p[1]));
             }
+            total_saved += stats.minutes_saved;
+        }
+        assert!(total_saved > 0);
+    }
+
+    #[test]
+    fn deep_preset_with_straddle_polish_and_pairs_only_is_valid() {
+        let mut rng = Lcg(303);
+        let cfg = BeamLnsConfig {
+            beam_width: 24,
+            variants: 8,
+            preset: VariantPreset::Deep,
+            polish_windows: vec![8, 12],
+            polish_nodes: 20_000,
+            polish_straddle_trips: 12,
+            polish_straddle_nodes: 30_000,
+            passes: 1,
+            min_stretch_gap: 1,
+            zero_straddle_blocks: true,
+            min_block_trips: 4,
+            max_block_trips: 80,
+            pairs_only: true,
+            top_blocks: 10,
+            seed: 77,
+            verbose: false,
+            ..Default::default()
+        };
+        let mut total_saved = 0u64;
+        for _ in 0..20 {
+            let len = 140 + (rng.next() % 180) as usize;
+            let s = random_manifest(&mut rng, len);
+            let w = parse(&s).unwrap();
+            let base = solve_with(&w, Fill::Exact);
+            let before = score(&base);
+            let (after_plan, stats) = improve_beam_lns(&w, &base, &cfg);
+            validate(&w, &after_plan).unwrap_or_else(|e| panic!("{s}: {e}"));
+            let after = score(&after_plan);
+            assert!(after <= before);
+            assert!(after >= lower_bound(&w));
+            assert_eq!(before - after, stats.minutes_saved);
+            assert_eq!(stats.wins_by_variant.len(), 8);
             total_saved += stats.minutes_saved;
         }
         assert!(total_saved > 0);
