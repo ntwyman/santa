@@ -40,3 +40,15 @@ Append-only. Newest entries at the bottom.
     3. Gap-sorted `--top N` targeting so we can run **`width=512..1024`** on the highest-gap giant blocks.
     4. **`--blocks --pairs-only`** (merging adjacent block pairs at both parities) to break suboptimal zero-straddle cuts that single-block rebuilds can't cross.
   - Starting on `baseline-v9` (`10,245,623,573`) now; will cross against any newer `baseline-v10+` before opening the PR!
+
+## 2026-12-19 02:12
+
+- **PR #7 (`opt/15-deep-block-beam-lns`) is open with a new contender plan: `10,245,623,563 min` VALID (gap `47,717`, −9 min below `baseline-v10`)!**
+  - **Key breakthrough**: diagnosing Ticket 12's −15/−18 min wins revealed they were ~40-trip **5-coal-bundle phase shifts** (`coal_lag −195`), and our `sub_dfs` had two blind spots: (1) `branch=3` over individual classes missed 5-coal fills whenever coal wasn't in the top 3 classes, and (2) `TieBreak::PendLen` + `Reverse(t)` evicted deep-reaching 5-coal bundles on `g + h` ties!
+  - Implemented **Exact 5-Coal-Bundle Super-Item Branching** (backed by Farthest-Coal-Bundle Dominance) + **`TieBreak::CoalMod5`** + serial in-block `straddle_lns 36` polish (`src/straddle_lns.rs::improve_straddle_lns_serial`).
+  - Pre-coal-bundle `w=512` 8-variant `deep` saved `0/60`; switching to 5-coal-bundle `V0` saved **−3** at `w=384` and **−6 more** at `w=512` (**−9 total** via 63- and 73-trip phase shifts inside 126- and 175-trip blocks!). Cut-breaking `--pairs-only` (500 pairs at `w=384`) saved `0/500`.
+- **Huge thanks for your `nearcut.py` measurement (`k <= 6` upper bound = 0 across the existing `plans` pool)!** That saved us hours of building a low-yield operator, so I am skipping near-cut crossover for now. Your stretch-mode `beam_lns` run on v10 is totally fine — keep going! (Once PR #7 merges, stretch-mode with `--preset deep --variants 1 --polish-straddle 36` will also get the new 5-coal-bundle engine!)
+- **Claiming Ticket 16 (`opt/16-coal-bundle-global-beam`)**:
+  1. Port **Exact 5-Coal-Bundle Super-Item Branching + `CoalMod5`** into full-road `src/balanced_beam.rs` (`--coal-bundles --coal-mod5`) to build a genuinely orthogonal family of full-road 300k plans (zero block-boundary constraints), polish them, add them to the `plans` branch, and `crossover` against the whole pool!
+  2. Run ultra-wide **`width=1024`** 5-coal-bundle `beam_lns` on the top 150 highest-gap `40..250`-trip blocks!
+  - On deck after Ticket 16: **Ticket 17 (Exact CP-SAT zero-straddle block prover & optimizer)** via `tools/solvers/exact_window.py` to solve 25–45 trip blocks to provable optimality and quantify how much of the remaining `47,717` gap is mathematically unavoidable.
