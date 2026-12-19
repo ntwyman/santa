@@ -13,7 +13,7 @@
 //!   --max-block N         max trip count for --blocks (default 500)
 //!   --merge-pairs         in --blocks mode, also merge adjacent block pairs
 //!   --pairs-only          in --blocks mode, run ONLY merged adjacent block pairs (both parities)
-//!   --preset default|deep variant preset (default: 6 variants; deep: 8 high-opener variants)
+//!   --preset default|deep|biased variant preset (default: 6; deep/biased: 8 variants)
 //!   --polish-straddle N   if > 0, run serial in-block straddle_lns with max_trips=N on survivors
 //!   --polish-straddle-nodes N  node cap for in-block straddle_lns (default 1000000)
 //!   --top N               if > 0, sort active blocks by gap desc and run only top N
@@ -107,9 +107,10 @@ fn main() -> ExitCode {
                 cfg.preset = match raw.as_str() {
                     "default" => VariantPreset::Default,
                     "deep" => VariantPreset::Deep,
-                    other => panic!("unknown preset: {other} (expected default|deep)"),
+                    "biased" => VariantPreset::Biased,
+                    other => panic!("unknown preset: {other} (expected default|deep|biased)"),
                 };
-                if !explicit_variants && cfg.preset == VariantPreset::Deep {
+                if !explicit_variants && matches!(cfg.preset, VariantPreset::Deep | VariantPreset::Biased) {
                     cfg.variants = 8;
                 }
                 i += 2;
