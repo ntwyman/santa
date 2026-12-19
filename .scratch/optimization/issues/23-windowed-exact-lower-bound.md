@@ -1,6 +1,6 @@
 # Decomposable exact lower bound: windowed DP with rigorous boundaries
 
-Status: claimed (Braveheart)
+Status: resolved
 Type: research
 Labels: ready-for-agent
 
@@ -60,3 +60,18 @@ cargo build --release --bin window_lb
 ./target/release/window_lb docs/santas_list.txt 4          # full road, ~17 min
 ./target/release/window_lb docs/santas_list.txt 8 100000 100999
 ```
+
+## Answer
+
+2026-12-19, Braveheart. Resolved with three deliverables; all code and data on `opt/23-windowed-exact-lower-bound` (`95f26fc`).
+
+1. **Independent floors.** Rung 1 (waste budget, any trip count): LB 10,245,581,819. Rung 2 (windowed exact DP, L=4): LB 10,245,585,637, replayed by Bauhaus. Both far below santai Round 7 (10,245,617,457). Rung 2 doesn't scale past L≈8 (states ×10 per 2 houses of window), and rung 4's localisation already exists in santai Round 5, so neither was pushed further.
+2. **Round 7 proof read** (issue #12): no flaw found, including the aggregate exit with heavy items. Bauhaus's 569-list heavy-item stress test covers the empirical side.
+3. **Exact oracle and test cases for santai.** `exact_dp` (exact-fit forcing plus upper-bound pruning; equals brute force on 400 lists, CP-SAT on 24) solves real-list slices of 100–180 houses in seconds to minutes.
+   - `tools/lb/fixtures-slices*.json`: 52 real slices of 50–180 houses with exact optima and plans. Round 7 `levels` at K=2048, threshold/charge 4/4, **equals OPT on 50/52, short by 3 of 640** minutes of gap. At K=512 it is short by 34, at K=16 by 247.
+   - `tools/lb/fixtures-v14-blocks.json`: 21 clean-cut blocks of v14 that are optimal as standalone lists (any trip count) where Round 7 is short by 82 in total. The largest is houses 167911–168013 (short 22).
+   - `tools/lb/block_split.py`: v14 has 1,781 clean-cut blocks. Of the 217 gapped ones of at most 200 houses, **189 are proven optimal at their minimum trip count, 0 are improvable**, 28 undecided at 120 s.
+
+**Caveat on the block split.** Summing (v14 block cost − Round 7 bound on the block as a standalone list) gives 5,831 of the 6,019 global gap. But a standalone block lets an extra trip cost 3 plus a local index, where in the road it costs about the block's offset; 168 of the 189 proven-optimal blocks are cheaper standalone with an extra trip. So standalone block bounds are weaker than the full-road bound and the 5,831 overstates Round 7's local looseness. It is not a decomposition of the gap.
+
+**What it suggests.** Round 7 is close to exact on real local structure, and v14 has no slack in any small block. The open 6,019 sits in the large blocks (over 200 houses), where neither exact search nor the bound has been settled. Settling those would need a bound that charges extra trips at the road's offset when run on a block, for example `levels` with an offset argument.

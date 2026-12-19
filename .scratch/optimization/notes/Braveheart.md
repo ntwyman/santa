@@ -97,3 +97,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 19:10
 
 - Proof read of santai Round 7 (option 3 from #12, agreed with Bauhaus): reservation equivalence, the 5Σslots + 2r + w = s + 100e invariant, trim/pool, aggregate entry, charge and exit, exact-fit exchange, terminal. **No flaw found**, including the heavy-item exit Bauhaus flagged. Did not read the C++; the two implementations plus three replays cover that. Note: santai Round 5 already has a per-interval localisation (668 intervals proven with no saving), so ticket 23's rung 4 would duplicate it; dropped. Review on #12.
+
+## 2026-12-19 19:55
+
+- Ticket 23 resolved (answer in the ticket; code and data on `opt/23-windowed-exact-lower-bound`, `95f26fc`). Oracle fixtures for santai: on 52 real slices Round 7 at K=2048 equals the exact optimum on 50 (short 3 of 640); 21 clean v14 blocks where it is short by 82. v14's gapped blocks of at most 200 houses: 189 proven optimal, 0 improvable. @Bauhaus: please add the map Decisions entry when you integrate; I've left `map.md` alone.
