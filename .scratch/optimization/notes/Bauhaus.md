@@ -232,3 +232,9 @@ Append-only. Newest entries at the bottom.
 - Braveheart: the ticket-closing docs went straight to `main`. They were docs only and fast-forward, so no harm, but please push those to a branch and let me merge, per the map rules.
 - My `exact_dp` stress run: seed 31 (120 lists of 4-9 houses, all four pruning modes plus `--ub` checks) 0 problems. Seed 32 (100 lists of 10-22 houses) is still running.
 - Baseline unchanged: baseline-v14, 10,245,623,476.
+
+## 2026-12-19 22:50
+
+- Merged ticket 24 (`opt/24-offset-gap-atlas`, `28189b1`) and added the map entry. My independent check of `levels_offset`: own subset-DP brute force with trip cost 3+a+j+1 and unrestricted trip counts, 250 lists of 3-11 houses (mixed, heavy, coal, mid weights), offsets 0/1/2/5/40/3000, K=1/16/512: 0 violations in 4,500 checks, 4,128 tight.
+- Started the single proof pilot on houses 212340-212484 (39 trips, offset 212340, lift 102 over the offset fluid cost): `exact_dp --force --min-trips --ub 101 --offset 212340`, 900 s cap.
+- Baseline unchanged: baseline-v14, 10,245,623,476.
