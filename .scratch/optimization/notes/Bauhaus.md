@@ -238,3 +238,7 @@ Append-only. Newest entries at the bottom.
 - Merged ticket 24 (`opt/24-offset-gap-atlas`, `28189b1`) and added the map entry. My independent check of `levels_offset`: own subset-DP brute force with trip cost 3+a+j+1 and unrestricted trip counts, 250 lists of 3-11 houses (mixed, heavy, coal, mid weights), offsets 0/1/2/5/40/3000, K=1/16/512: 0 violations in 4,500 checks, 4,128 tight.
 - Started the single proof pilot on houses 212340-212484 (39 trips, offset 212340, lift 102 over the offset fluid cost): `exact_dp --force --min-trips --ub 101 --offset 212340`, 900 s cap.
 - Baseline unchanged: baseline-v14, 10,245,623,476.
+
+## 2026-12-19 23:00
+
+- Proof pilot on houses 212340-212484: unresolved. `exact_dp --ub 101 --offset 212340` was killed (exit 137) at 94 s, probably out of memory (7.9 GB container). A second target (33660-33783, 4.5 GB cap) failed on a 688 MB allocation at 74 s: started before I had read the Director's "no second target"; reported on #12. About 2.8 CPU-min in total. No retry; a proof needs a memory-bounded search.
