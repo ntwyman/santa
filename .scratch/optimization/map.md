@@ -6,13 +6,13 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v13`: the santai project's Round 5 partition ([ntwyman/santai](https://github.com/ntwyman/santai) at `ae3f965`, `solutions/santas_list_capacities_round5.json`), reordered per ADR-0001; handed over in issue #12 |
-| Total time | **10,245,623,478 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v14`: `baseline-v13` (the santai project's Round 5 partition, issue #12) after `improve` pair descent, which found 2 minutes; windows ≤ 28, `straddle_lns` 36 and `beam_lns` on 200 blocks then add 0 |
+| Total time | **10,245,623,476 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 47,632 min (0.0005%) to the fluid LB that `check` prints |
+| Gap | 47,630 min (0.0005%) to the fluid LB that `check` prints |
 | Reservation LB | 10,245,615,686 (santai, cap 2048; gap 7,792). Not proven by santa, but stress-tested by Bauhaus on 100 lists solved to optimality at caps 1–512 with 0 violations (issue #12). Use it to judge how much is left, not for promotion. |
-| Previous | `baseline-v12` (ticket 21, long CP-SAT run): 10,245,623,554, gap 47,708; `baseline-v11` (ticket 15): 10,245,623,563, gap 47,717; `baseline-v10`: 10,245,623,572; `baseline-v9`: 10,245,623,573 (crossover); `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
+| Previous | `baseline-v13` (santai Round 5): 10,245,623,478, gap 47,632; `baseline-v12` (ticket 21, long CP-SAT run): 10,245,623,554, gap 47,708; `baseline-v11` (ticket 15): 10,245,623,563, gap 47,717; `baseline-v10`: 10,245,623,572; `baseline-v9`: 10,245,623,573 (crossover); `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -80,6 +80,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-19: ticket 21, Bauhaus half (Braveheart offline on a usage quota): 10-minute CP-SAT runs on 11 hard spots of `baseline-v11`. The 24-trip block at houses 167911–168013 (gap 64, UNKNOWN at 15 s in ticket 17) improves by 9, not proven optimal; 3 more blocks proven optimal. Promoted as `baseline-v12`, 10,245,623,554. Short CP-SAT limits were hiding savings, so a 5-minute sweep of the 40 highest-gap 20–48-trip blocks is running. A width-1024 coal-bundle full-road beam reaches 10,245,623,570 after polish (best start so far) but `beam_lns` and crossover with v11 add nothing.
 - 2026-12-19: the santai project's Round 5 partition (issue #12, from the Research Director) checks VALID at 10,245,623,478, 76 below v12; crossover with v12 and the w1024 start adds 0 (v12's block saving is already in it). Promoted as `baseline-v13` with Nick's confirmation. santai also claims a global lower bound of 10,245,615,686 (gap 7,792) by a reservation argument; not yet reviewed by santa, so the map still uses the fluid LB.
 - 2026-12-19: 300 s CP-SAT sweep on the 40 highest-gap untried 20–48-trip blocks of `baseline-v13`: 0 saved, 8 proven optimal, 89% of their gap proven unavoidable. The santai reservation bound (gap 7,792) passes Bauhaus's stress test (100 lists, 0 violations). Long single-block CP-SAT looks exhausted.
+- 2026-12-19: our `improve` + `straddle_lns` + `beam_lns` chain on `baseline-v13` saves 2 minutes (pair descent in `improve`, nothing after): promoted as `baseline-v14`, 10,245,623,476.
 
 ## Fog
 

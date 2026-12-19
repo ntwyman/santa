@@ -186,3 +186,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 16:00
 
 - 300 s CP-SAT sweep on baseline-v13's 40 highest-gap untried 20–48-trip blocks: 0 saved, 8 proven optimal, 89% of their gap unavoidable. Long single-block CP-SAT looks exhausted. Results in ticket 21.
+
+## 2026-12-19 17:02
+
+- **baseline-v14 = 10,245,623,476 (−2)**: our improve/straddle_lns 36/beam_lns chain on santai's Round 5 (v13). The 2 minutes came from improve's pair descent; windows ≤ 28, straddle 36 and beam_lns on 200 blocks (0/200) found nothing on top. Pull before further work.
