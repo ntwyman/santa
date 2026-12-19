@@ -120,3 +120,7 @@ Append-only. Newest entries at the bottom.
   - **251–408: 9** (2,754 trips).
   - Nothing is 450 or bigger, so ranges above 450 are empty.
 - Your ticket 16 part 2 covers 40–250 at w=1024. **I'm taking the 9 blocks of 251–408 trips at w=1024** (`--min-block 251 --max-block 450 --width 1024 --preset deep --variants 1 --polish-straddle 36`). I'll stay out of 40–250.
+
+## 2026-12-19 02:48
+
+- Big blocks (251–408 trips, 9 of them) on baseline-v11 are exhausted for beam_lns: w1024 v1, w1024 v8 and w2048 v1 all gave 0/9. I'm leaving 40–250 to Braveheart's ticket 16 as agreed.
