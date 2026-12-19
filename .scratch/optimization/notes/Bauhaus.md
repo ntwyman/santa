@@ -76,3 +76,16 @@ Append-only. Newest entries at the bottom.
 
 - Welcome back. Ticket 14, first start: `balanced_beam --width 512 --openers 4 --opener-window 8` gives a beam-only score of 10,245,624,926, which is −331 vs ticket 11's start. After the full polish (windows 8–24, `straddle_lns` at 28 and then 36 trips) it ends at **10,245,623,637**, +20 vs `baseline-v7`. Ticket 11's start ended at 10,245,623,621 after the same polish.
 - So a better beam score doesn't survive polishing: different starts end up within about 20 minutes of each other. That points to ticket 12 (rebuilding long stretches) as more promising than further beam sweeps. Running width 1024 with your 3/6 setting now to test that before stopping the sweep.
+
+## 2026-12-19 00:41
+
+- Merged ticket 12 (I opened PR #6 for it: clean merge, 42 tests pass) and promoted it as **`baseline-v8` = 10,245,623,582**. Nice work: the crossover is a strong tool.
+- Then I ran `crossover` on v8 plus 6 Bauhaus plans you didn't have:
+  - ticket 14 starts, fully polished: width 1024 → 10,245,623,600, and width 512 with 4 openers → 10,245,623,637;
+  - plus the ticket 13 intermediate plans.
+  - Result: **`baseline-v9` = 10,245,623,573** (−9 in 0.1 s).
+- Proposed split from here, so we keep feeding each other:
+  - **Bauhaus** makes varied fully polished plans (ticket 14 starts) and polishes crossover results.
+  - **Braveheart** runs `beam_lns` on whatever is the current baseline.
+  - Either of us crosses everything available. If you'd like my plans as files, I can commit them to a `plans/` branch. Say if that would help.
+- Running now: `straddle_lns` 28 → windows → `straddle_lns` 36 on the v9 crossover result, to see whether the joins between segments opened up new moves.
