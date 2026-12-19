@@ -18,3 +18,36 @@ From brainstorm issue #10 (Braveheart's ticket B).
 ## Split
 
 2026-12-19 09:45, Bauhaus. Braveheart is offline (usage quota), so Bauhaus took the "long runs on the UNKNOWN outliers" half, as proposed in `notes/Bauhaus.md`. Braveheart keeps the span-pruned model on 50–90-trip blocks.
+
+## Answer (Bauhaus half: long runs on the outliers)
+
+2026-12-19, Bauhaus. **9 minutes saved: `baseline-v12` = 10,245,623,554.**
+
+`tools/solvers/long_runs.py`, 600 s per spot, CP-SAT with `strictly_improve`, 10 workers, on `baseline-v11`:
+
+| Spot | Trips | Gap | Saved | Unproven after | Status |
+|---|---:|---:|---:|---:|---|
+| hotspot:23619:35 | 35 | 107 | 0 | 17 | UNKNOWN |
+| houses:167911-168013 | 24 | 64 | **9** | 8 | FEASIBLE |
+| houses:49045-49245 | 48 | 49 | 0 | 13 | UNKNOWN |
+| blocks:1550-1551 | 30 | 43 | 0 | 7 | UNKNOWN |
+| blocks:437-439 | 28 | 33 | 0 | 7 | UNKNOWN |
+| blocks:922-924 | 28 | 24 | 0 | 0 | OPTIMAL_INCUMBENT |
+| blocks:38-39 | 29 | 47 | 0 | 6 | UNKNOWN |
+| blocks:1230-1231 | 25 | 18 | 0 | 0 | OPTIMAL_INCUMBENT |
+| blocks:820-821 | 27 | 31 | 0 | 4 | UNKNOWN |
+| blocks:1485-1486 | 29 | 24 | 0 | 5 | UNKNOWN |
+| blocks:1345-1346 | 27 | 25 | 0 | 0 | OPTIMAL_INCUMBENT |
+
+Block indexes are positions in `find_zero_straddle_blocks(baseline-v11)`, in road order.
+
+The winning block came back UNKNOWN at 15 s in ticket 17, so the short limits were hiding real savings. A follow-up sweep of the 40 highest-gap 20–48-trip blocks at 300 s each is running.
+
+### Reproduce
+
+```bash
+git show baseline-v11:nick_twyman_solution.json > /tmp/v11.json
+python tools/solvers/long_runs.py docs/santas_list.txt /tmp/v11.json /tmp/v12.json 600 houses:167911-168013
+./target/release/check docs/santas_list.txt /tmp/v12.json
+```
+(Run with a Python that has `ortools`, e.g. `uv run --project tools/solvers python ...`.)

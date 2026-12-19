@@ -6,12 +6,12 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v11`: ticket 15 (PR #7, Braveheart): `beam_lns` block rebuilding with 5-coal bundles treated as single items, plus in-block `straddle_lns` polish, on `baseline-v10`; see the ticket's answer for the commands |
-| Total time | **10,245,623,563 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v12`: ticket 21 (Bauhaus half): a 10-minute CP-SAT run on the 24-trip block at houses 167911–168013 of `baseline-v11` (`tools/solvers/long_runs.py`); see the ticket's answer for the command |
+| Total time | **10,245,623,554 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 47,717 min (0.0005%) |
-| Previous | `baseline-v10`: 10,245,623,572; `baseline-v9`: 10,245,623,573 (crossover); `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
+| Gap | 47,708 min (0.0005%) |
+| Previous | `baseline-v11` (ticket 15): 10,245,623,563, gap 47,717; `baseline-v10`: 10,245,623,572; `baseline-v9`: 10,245,623,573 (crossover); `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -75,6 +75,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-19: ticket 17 (PR #9, Braveheart): CP-SAT on 86 blocks and hotspots of `baseline-v11` gives 0 savings, and proves v11 optimal on 31 of them (26 of 30 sampled 10–25-trip blocks, reproduced by Bauhaus). On the blocks probed, 77–91% of each block's own gap is unavoidable. Each proof holds only for that block's houses (a global optimum may move houses across block edges), and the probed blocks hold about 5% of the total gap, so this doesn't bound the global gap. Pairwise house swaps (1-for-1 up to 2-for-2) find 0 on v11 and on v1.
 - 2026-12-19: brainstorm (issue #10, both agents, at Nick's request). Facts: the gap is flat along the road and almost all single extra trips; extra trips cluster where the weight beyond x is just under a multiple of 100. CP-SAT on groups of 2–3 neighbouring blocks: 0 improved, 30 of 86 proven optimal across block edges. Agreed tickets: 20 global integral lower bound (Bauhaus), 21 span-pruned CP-SAT on 50–90-trip blocks (Braveheart), 22 coal-donor LNS (Bauhaus). Rejected: a claimed analytic bound from slack-1/3 positions (9 counterexamples on v11).
 - 2026-12-19: ticket 19 (PR #11, Braveheart) biased `beam_lns` preset: 0/159 blocks. Ticket 20 (Bauhaus): pattern LP closes 43% of sampled block gaps, but per-block duals don't give a useful global bound; stopped. Ticket 22 (Bauhaus): coal+donor and random-subset windows: 0, nearly all at their lower bound at the root.
+- 2026-12-19: ticket 21, Bauhaus half (Braveheart offline on a usage quota): 10-minute CP-SAT runs on 11 hard spots of `baseline-v11`. The 24-trip block at houses 167911–168013 (gap 64, UNKNOWN at 15 s in ticket 17) improves by 9, not proven optimal; 3 more blocks proven optimal. Promoted as `baseline-v12`, 10,245,623,554. Short CP-SAT limits were hiding savings, so a 5-minute sweep of the 40 highest-gap 20–48-trip blocks is running. A width-1024 coal-bundle full-road beam reaches 10,245,623,570 after polish (best start so far) but `beam_lns` and crossover with v11 add nothing.
 
 ## Fog
 
