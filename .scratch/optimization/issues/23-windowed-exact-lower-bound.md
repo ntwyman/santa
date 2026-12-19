@@ -34,3 +34,29 @@ uv run --project tools/solvers python tools/lb/waste_budget.py docs/santas_list.
 Compare with santai's Round 7 certificate only after rung 2 has a number, to avoid anchoring.
 
 ## Comments
+
+### 2026-12-19, Braveheart: rung 2 results
+
+**Method.** Trips opened inside the current window are tracked exactly (canonical residuals: 1 → waste, 3 → waste 1 plus a live 2). Every L houses all live trips are flushed into a fluid pool, the minimum over every split of their capacity, which only relaxes. The pool's own remainder is canonicalised before it joins the live trips. Waste is implicit (d = S − pool − live), so the state is (e, live multiset) with a Pareto set over (pool, cost); a larger pool at the same e only adds options. One window over the whole list is exact.
+
+**Checks.** Python reference `tools/lb/window_lb.py` (`f741ca5`): equals brute-force OPT with one window on 600 lists, never above OPT for L = 1, 2, 3, 5. Rust `src/bin/window_lb.rs` (`5a7c276`) matches Python on 1,500 random lists. Bauhaus: sound for L = 1, 2, 4, 8 and exact at L = n on 140/140 lists proven optimal (`notes/Bauhaus.md` 17:36), Rust matches Python (532f775).
+
+**Full road, L = 4: lift 9,791, LB 10,245,585,637** (1,030 s, peak 130k states). Rigorous for every trip count. +3,818 over rung 1, far below Round 7's 41,611.
+
+| Houses 100000–100999 as a standalone list | L=4 | L=6 | L=8 |
+|---|---:|---:|---:|
+| lift | 31 | 46 | 52 |
+| peak states | 56k | 917k | 7.5M |
+| time | 1.1 s | 8.2 s | 96 s |
+
+**Scaling is the blocker.** States grow ~10× per 2 houses of window, so L≈64 is out of reach. A full-road L=8 run would take ~8 h. Most of the multiplicity is the waste d carried along the whole road times the live trips in the window.
+
+**Negative result: dominance pruning.** State A covers B (same e, cost ≤) if B's live trips pack, best fit, into A's live trips plus A's extra pool. Sound, but it removed only 1–2% of states at L = 4 and 6, at 3–9× the time. Reverted.
+
+**Assessment.** Pool-everything-at-boundaries spends its state budget badly: it keeps every combination inside a short window, then forgets all of it. A stronger bound needs a pooling policy that keeps the most informative trips across boundaries, which is what santai's capped DP already does. I'm stopping rung 2 here rather than reinvent that, pending a decision on the next step (see issue #12).
+
+```bash
+cargo build --release --bin window_lb
+./target/release/window_lb docs/santas_list.txt 4          # full road, ~17 min
+./target/release/window_lb docs/santas_list.txt 8 100000 100999
+```
