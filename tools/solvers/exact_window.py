@@ -142,8 +142,15 @@ def solve_pool_cpsat(
         model.Add(sum(by_house[i]) == 1)
 
     # 2. Capacity + linking + exact-pool coal-mod-5 cut.
+    pref_w = 0
+    pref_coals = 0
     for j in range(m):
+        pref_w += ws[j]
+        if ws[j] == 2:
+            pref_coals += 1
         yj = y[j]
+        if zero_slack and (pref_w < CAPACITY or (ws[j] == 2 and pref_coals < 5)):
+            model.Add(yj == 0)
         load_terms = [ws[i] * v for i, v in by_opener[j]]
         if zero_slack:
             model.Add(sum(load_terms) == CAPACITY * yj)
@@ -158,6 +165,9 @@ def solve_pool_cpsat(
             if i != j:
                 model.Add(v <= yj)
 
+    # Farthest house in the pool has no j > m - 1 to ride on, so it must open a trip.
+    model.Add(y[m - 1] == 1)
+
     # 3. Minimum trips & suffix fluid-LB cuts (strengthens root LP/propagation!).
     if zero_slack:
         model.Add(sum(y) == min_trips)
@@ -171,13 +181,19 @@ def solve_pool_cpsat(
         if req > 1:
             model.Add(sum(y[k:]) >= req)
 
-    # 4. Objective.
-    obj_expr = sum((LOAD_MINUTES + hs[j] + 1) * y[j] for j in range(m))
+    # 4. Objective (shift out constant base offset in zero-slack mode for tight scaling!).
+    if zero_slack:
+        base_const = min_trips * (LOAD_MINUTES + hs[0] + 1)
+        obj_expr = sum((hs[j] - hs[0]) * y[j] for j in range(m))
+    else:
+        base_const = 0
+        obj_expr = sum((LOAD_MINUTES + hs[j] + 1) * y[j] for j in range(m))
     if inc_cost is not None:
+        inc_shifted = inc_cost - base_const
         if strictly_improve:
-            model.Add(obj_expr <= inc_cost - 1)
+            model.Add(obj_expr <= inc_shifted - 1)
         else:
-            model.Add(obj_expr <= inc_cost)
+            model.Add(obj_expr <= inc_shifted)
             # Warm-start hint with incumbent trips.
             for (i, j), v in x.items():
                 model.AddHint(v, 1 if (i, j) in inc_pairs else 0)
@@ -193,7 +209,7 @@ def solve_pool_cpsat(
     elapsed = time.perf_counter() - t0
     st_name = solver.StatusName(st)
 
-    lb = int(round(solver.BestObjectiveBound()))
+    lb = base_const + int(round(solver.BestObjectiveBound()))
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         out_trips: list[list[int]] = []
         for j in range(m):
@@ -407,12 +423,33 @@ def compute_excess(weights: list[int], plan: list[list[int]]) -> list[int]:
     return ex
 
 
+def find_zero_straddle_blocks(plan: list[list[int]]) -> list[list[int]]:
+    """Return list of trip-index lists for every exact zero-straddle block in `plan`."""
+    n_trips = len(plan)
+    order = sorted(range(n_trips), key=lambda tid: max(plan[tid]))
+    suf_min = [10**12] * (n_trips + 1)
+    for i in range(n_trips - 1, -1, -1):
+        suf_min[i] = min(suf_min[i + 1], min(plan[order[i]]))
+    blocks: list[list[int]] = []
+    start = 0
+    pref_max = -1
+    for i in range(n_trips):
+        pref_max = max(pref_max, max(plan[order[i]]))
+        if i + 1 == n_trips or pref_max < suf_min[i + 1]:
+            blocks.append(order[start : i + 1])
+            start = i + 1
+    return blocks
+
+
 def select_windows(
     weights: list[int],
     plan: list[list[int]],
     mode: str,
     window_trips: int,
     top_k: int,
+    min_trips: int = 10,
+    max_trips: int = 45,
+    block_sort: str = "gap",
 ) -> list[tuple[str, list[int]]]:
     """Return list of (label, trip_indices) sorted by priority."""
     n_trips = len(plan)
@@ -546,6 +583,35 @@ def select_windows(
                     radius += 1
             windows.append((f"bridge[{lo_x}..{hi_x}](span={hi_x - lo_x})", chosen))
             used_centers.append(hi_x)
+    elif mode == "blocks":
+        blocks = find_zero_straddle_blocks(plan)
+        cands: list[tuple[int, int, int, int, list[int]]] = []
+        for tids in blocks:
+            nt = len(tids)
+            if nt < min_trips or nt > max_trips:
+                continue
+            picked = [plan[tid] for tid in tids]
+            houses = [h for t in picked for h in t]
+            inc = plan_score(picked)
+            flb = fluid_lb_subset(weights, houses)
+            gap = inc - flb
+            if gap <= 0:
+                continue
+            lo_x = min(houses)
+            hi_x = max(houses)
+            cands.append((gap, nt, lo_x, hi_x, tids))
+        if block_sort == "gap":
+            cands.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        elif block_sort == "size":
+            cands.sort(key=lambda r: (r[1], r[0]), reverse=True)
+        elif block_sort == "sample":
+            # Deterministic evenly spaced sample across gap-sorted blocks.
+            cands.sort(key=lambda r: (r[0], r[1]), reverse=True)
+            if len(cands) > top_k and top_k > 0:
+                step = len(cands) / top_k
+                cands = [cands[int(i * step)] for i in range(top_k)]
+        for gap, nt, lo_x, hi_x, tids in cands[:top_k]:
+            windows.append((f"block[{lo_x}..{hi_x}]({nt}t,g={gap})", tids))
     else:
         raise ValueError(f"unknown mode {mode}")
 
@@ -555,13 +621,28 @@ def select_windows(
 def cmd_slice_opt(args: argparse.Namespace) -> int:
     weights = parse_manifest(args.manifest)
     plan = json.loads(args.plan.read_text())
-    windows = select_windows(weights, plan, args.mode, args.trips, args.slices)
+    windows = select_windows(
+        weights,
+        plan,
+        args.mode,
+        args.trips,
+        args.slices,
+        min_trips=args.min_trips,
+        max_trips=args.max_trips,
+        block_sort=args.block_sort,
+    )
 
     total_inc = 0
     total_opt = 0
     total_lb = 0
     total_fluid = 0
-    print(f"Probing {len(windows)} {args.mode} windows ({args.trips} trips each, limit={args.time_limit}s, solver={args.solver}):")
+    proven_opt = 0
+    print(
+        f"Probing {len(windows)} {args.mode} windows "
+        f"(trips={args.trips}, block_range={args.min_trips}..{args.max_trips}, "
+        f"limit={args.time_limit}s, solver={args.solver}, strictly_improve={args.strictly_improve}):",
+        flush=True,
+    )
     for label, tids in windows:
         picked = [plan[tid] for tid in tids]
         houses = [h for t in picked for h in t]
@@ -575,6 +656,7 @@ def cmd_slice_opt(args: argparse.Namespace) -> int:
                 time_limit_s=args.time_limit,
                 workers=args.workers,
                 max_pos_span=args.max_span,
+                strictly_improve=args.strictly_improve,
             )
         else:
             res = solve_pool_highs(
@@ -587,17 +669,22 @@ def cmd_slice_opt(args: argparse.Namespace) -> int:
         saved = inc - res.cost
         rem_to_lb = res.cost - res.lower_bound
         inc_gap = inc - flb
+        if res.status in ("OPTIMAL", "OPTIMAL_INCUMBENT") or rem_to_lb == 0:
+            proven_opt += 1
         total_inc += inc
         total_opt += res.cost
         total_lb += res.lower_bound
         total_fluid += flb
         print(
             f"  {label:<36} houses={len(houses):>3}  inc_gap_fluid={inc_gap:>3}  "
-            f"saved={saved:>3}  rem_to_mip_lb={rem_to_lb:>3}  status={res.status:<10} ({res.elapsed_s:.2f}s)"
+            f"saved={saved:>3}  rem_to_mip_lb={rem_to_lb:>3}  status={res.status:<17} ({res.elapsed_s:.2f}s)",
+            flush=True,
         )
     print(
-        f"TOTAL across {len(windows)} windows: inc_gap_fluid={total_inc - total_fluid:,}  "
-        f"saved={total_inc - total_opt:,}  max_remaining_gap_to_mip_lb={total_opt - total_lb:,}"
+        f"TOTAL across {len(windows)} windows ({proven_opt}/{len(windows)} proven OPT): "
+        f"inc_gap_fluid={total_inc - total_fluid:,}  saved={total_inc - total_opt:,}  "
+        f"max_remaining_gap_to_mip_lb={total_opt - total_lb:,}",
+        flush=True,
     )
     return 0
 
@@ -606,10 +693,20 @@ def cmd_repack(args: argparse.Namespace) -> int:
     weights = parse_manifest(args.manifest)
     plan: list[list[int]] = json.loads(args.in_plan.read_text())
     before = plan_score(plan)
-    windows = select_windows(weights, plan, args.mode, args.trips, args.top)
+    windows = select_windows(
+        weights,
+        plan,
+        args.mode,
+        args.trips,
+        args.top,
+        min_trips=args.min_trips,
+        max_trips=args.max_trips,
+        block_sort=args.block_sort,
+    )
 
     total_saved = 0
     improved_cnt = 0
+    proven_opt = 0
     touched: set[int] = set()
     for label, tids in windows:
         if any(tid in touched for tid in tids):
@@ -625,7 +722,7 @@ def cmd_repack(args: argparse.Namespace) -> int:
                 time_limit_s=args.time_limit,
                 workers=args.workers,
                 max_pos_span=args.max_span,
-                strictly_improve=False,
+                strictly_improve=args.strictly_improve,
             )
         else:
             res = solve_pool_highs(
@@ -636,6 +733,8 @@ def cmd_repack(args: argparse.Namespace) -> int:
                 max_pos_span=args.max_span,
             )
         saved = inc - res.cost
+        if res.status in ("OPTIMAL", "OPTIMAL_INCUMBENT") or res.cost == res.lower_bound:
+            proven_opt += 1
         if saved > 0:
             # Verify exact house preservation before accepting.
             new_houses = sorted(h for t in res.trips for h in t)
@@ -652,9 +751,9 @@ def cmd_repack(args: argparse.Namespace) -> int:
                 touched.clear()
             total_saved += saved
             improved_cnt += 1
-            print(f"  [IMPROVED] {label:<36} saved={saved:>3} min  ({res.status}, {res.elapsed_s:.2f}s)")
+            print(f"  [IMPROVED] {label:<36} saved={saved:>3} min  ({res.status}, {res.elapsed_s:.2f}s)", flush=True)
         else:
-            print(f"  [no gain ] {label:<36} status={res.status} ({res.elapsed_s:.2f}s)")
+            print(f"  [no gain ] {label:<36} rem_lb={res.cost - res.lower_bound:>3}  status={res.status} ({res.elapsed_s:.2f}s)", flush=True)
 
     # Enforce ADR-0001: descending within every trip, farthest trip last.
     for t in plan:
@@ -665,7 +764,11 @@ def cmd_repack(args: argparse.Namespace) -> int:
 
     args.out_plan.parent.mkdir(parents=True, exist_ok=True)
     args.out_plan.write_text(json.dumps(plan, separators=(",", ":")))
-    print(f"Done: before={before:,}  after={after:,}  saved={total_saved:,} min across {improved_cnt}/{len(windows)} windows -> {args.out_plan}")
+    print(
+        f"Done: before={before:,}  after={after:,}  saved={total_saved:,} min "
+        f"across {improved_cnt}/{len(windows)} windows ({proven_opt} proven OPT) -> {args.out_plan}",
+        flush=True,
+    )
     return 0
 
 
@@ -678,24 +781,32 @@ def main() -> int:
     sp = sub.add_parser("slice-opt", help="Measure closable headroom on real windows of a plan.")
     sp.add_argument("--manifest", type=Path, default=Path("docs/santas_list.txt"))
     sp.add_argument("--plan", type=Path, default=Path("nick_twyman_solution.json"))
-    sp.add_argument("--mode", choices=["hotspots", "straddle", "long-span"], default="hotspots")
+    sp.add_argument("--mode", choices=["hotspots", "straddle", "long-span", "blocks"], default="hotspots")
     sp.add_argument("--trips", type=int, default=30)
+    sp.add_argument("--min-trips", type=int, default=20)
+    sp.add_argument("--max-trips", type=int, default=45)
+    sp.add_argument("--block-sort", choices=["gap", "size", "sample"], default="gap")
     sp.add_argument("--slices", type=int, default=5)
     sp.add_argument("--time-limit", type=float, default=15.0)
     sp.add_argument("--workers", type=int, default=8)
     sp.add_argument("--max-span", type=int, default=None)
+    sp.add_argument("--strictly-improve", action="store_true")
     sp.add_argument("--solver", choices=["cpsat", "highs"], default="cpsat")
 
-    rp = sub.add_parser("repack", help="Repack hotspot/straddle/long-span windows of a plan.")
+    rp = sub.add_parser("repack", help="Repack hotspot/straddle/long-span/block windows of a plan.")
     rp.add_argument("--manifest", type=Path, default=Path("docs/santas_list.txt"))
     rp.add_argument("--in-plan", type=Path, required=True)
     rp.add_argument("--out-plan", type=Path, required=True)
-    rp.add_argument("--mode", choices=["hotspots", "straddle", "long-span"], default="straddle")
+    rp.add_argument("--mode", choices=["hotspots", "straddle", "long-span", "blocks"], default="straddle")
     rp.add_argument("--trips", type=int, default=25)
+    rp.add_argument("--min-trips", type=int, default=20)
+    rp.add_argument("--max-trips", type=int, default=45)
+    rp.add_argument("--block-sort", choices=["gap", "size", "sample"], default="gap")
     rp.add_argument("--top", type=int, default=20)
     rp.add_argument("--time-limit", type=float, default=10.0)
     rp.add_argument("--workers", type=int, default=8)
     rp.add_argument("--max-span", type=int, default=None)
+    rp.add_argument("--strictly-improve", action="store_true")
     rp.add_argument("--solver", choices=["cpsat", "highs"], default="cpsat")
 
     args = ap.parse_args()
