@@ -145,3 +145,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 04:10
 
 - Nick's idea, checked: swap a trip's farthest house b with a closer house h (same or compatible weight) from a longer trip that passes b. Exhaustive 1-for-1 scan with capacity checks on both trips: 0 improving swaps on baseline-v11 and 0 on baseline-v1 (scan finds them on a constructed bad plan). Farthest-first fill rules them out by construction: if the swap fitted, b would have fitted when the longer trip was filled, and fill would have taken b before h.
+
+## 2026-12-19 04:13
+
+- Extended the swap scan: trip B gives its farthest 1 or 2 houses to a longer trip A that passes them, and takes 1 or 2 closer houses from A (1-for-2, 2-for-1, 2-for-2), capacity checked on both. 0 improving swaps on baseline-v11 and on baseline-v1; the scan finds all three kinds on a constructed bad plan. Pairwise swaps of up to 2 houses are a dead end.
