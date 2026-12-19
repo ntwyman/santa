@@ -1,6 +1,6 @@
 //! Exact optimum and an optimal plan by DP over trip residuals (ticket 23 oracle).
 //!
-//! Usage: exact_dp [--force] [--dominance] [--ub <lift>] [--list <houses>]
+//! Usage: exact_dp [--force] [--dominance] [--ub <lift>] [--min-trips] [--list <houses>]
 //!        (without --list, reads "n w0 w1 ..." from stdin, house 0 first, as santai's tools do)
 //!
 //! Scans houses far to near. State: excess e over the volume count and the
@@ -15,6 +15,9 @@
 //!   floor: excess falls by at most 1 per volume step, so e(z') >= e(z) - (F(z') - F(z)),
 //!   and each extra trip at the end costs 3 more. Exits with an error if no
 //!   plan within the bound exists.
+//! --min-trips: only plans with the minimum trip count. Use it when the list is
+//!   a block of a longer road: there an extra trip costs about its block's
+//!   offset, not 3 plus a local index.
 //! Prints one JSON line: n, weights, fluid, opt, lift, trips, excess per house,
 //! peak states, seconds. The plan is rescored independently before printing.
 use std::collections::HashMap;
@@ -71,7 +74,7 @@ fn togo(e: i64, z: usize, vol: &[i64]) -> i64 {
     h + 3 * (e - (vol[0] - vol[z])).max(0)
 }
 
-fn solve(w: &[u16], force: bool, dominance: bool, ub: i64) -> Option<(i64, Vec<Vec<usize>>, usize)> {
+fn solve(w: &[u16], force: bool, dominance: bool, ub: i64, min_trips: bool) -> Option<(i64, Vec<Vec<usize>>, usize)> {
     let n = w.len();
     let mut suf = vec![0i64; n + 1];
     for z in (0..n).rev() {
@@ -150,6 +153,7 @@ fn solve(w: &[u16], force: bool, dominance: bool, ub: i64) -> Option<(i64, Vec<V
     let (mut at, best) = last
         .iter()
         .enumerate()
+        .filter(|(_, nd)| !min_trips || nd.e == 0)
         .map(|(i, nd)| (i, nd.cost + 3 * nd.e as i64))
         .min_by_key(|&(_, c)| c)?;
     if best > ub {
@@ -200,7 +204,8 @@ fn main() -> ExitCode {
     }
     let ub: i64 = args.iter().position(|a| a == "--ub").map_or(i64::MAX / 4, |i| args[i + 1].parse().expect("ub"));
     let t = std::time::Instant::now();
-    let Some((lift, trips, peak)) = solve(&w, force, dominance, ub) else {
+    let min_trips = args.iter().any(|a| a == "--min-trips");
+    let Some((lift, trips, peak)) = solve(&w, force, dominance, ub, min_trips) else {
         eprintln!("no plan with lift <= {ub}");
         return ExitCode::FAILURE;
     };
