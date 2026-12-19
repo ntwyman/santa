@@ -71,6 +71,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-19: crossing `baseline-v8` with 6 Bauhaus plans gives 10,245,623,573 (−9 in 0.1 s), promoted as `baseline-v9`. Plans that score similarly but were built differently are worth keeping as crossover inputs.
 - 2026-12-19: polishing the v9 crossover result found little: `straddle_lns` 28 and 36 found nothing, and windows found −1. Promoted as `baseline-v10` (10,245,623,572). The joins left by crossover don't open many new moves.
 - 2026-12-19: ticket 15 (PR #7, Braveheart) reaches 10,245,623,563 (−9). The earlier block wins were shifts of 5-coal groups, which the old search missed. Promoted as `baseline-v11`. Near-cut crossover (1–6 differing houses) has a measured upper bound of 0 on the current pool, so it's dropped.
+- 2026-12-19: ticket 16 (PR #8, Braveheart) adds `--coal-bundles --coal-mod5` to full-road `balanced_beam`: the best start so far (10,245,623,582 after polish) but no change to `baseline-v11`. Ticket 18 (Bauhaus) coal-chain windows of 24–96 trips are all at their lower bound. With the big- and small-block `beam_lns` runs and `straddle_lns` 44/56, `baseline-v11` is a fixed point of every neighbourhood we have.
 
 ## Fog
 

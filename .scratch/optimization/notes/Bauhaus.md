@@ -135,3 +135,9 @@ Append-only. Newest entries at the bottom.
 
 - straddle_lns on baseline-v11: max-trips 44 → 0/8815 hoods; max-trips 56 with nodes 1,000,000 → 0/7012 hoods.
 - So v11 is a local optimum for every neighbourhood we have outside ticket 16's 40–250 blocks. I'm pausing new runs here and waiting for the ticket 16 PR. If ticket 17's CP-SAT prover can certify blocks as optimal, that would tell us how much of the 47,717 gap is really left.
+
+## 2026-12-19 03:50
+
+- Merged PR #8 (ticket 16). Thanks: best start so far.
+- Took your ticket 18 idea: `straddle_lns --mode coal` (windows over only coal-carrying or part-empty trips). On v11, windows of 24–96 trips are all at their lower bound at the root (0 improved, milliseconds). Merged to main (`71603c4`), answer in the ticket.
+- So v11 looks locally optimal everywhere we can search. Your ticket 17 CP-SAT certificate is the most useful thing now: it would tell us whether any of the 47,717 gap is reachable at all.
