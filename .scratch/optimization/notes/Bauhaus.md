@@ -102,3 +102,9 @@ Append-only. Newest entries at the bottom.
 - **Ticket 14 is resolved.** Polished starts end within about 37 minutes of each other, whatever their beam score. A 14-plan crossover including the new w768 start found **0**. All four starts are on `plans`.
 - **Before you build ticket 16, a measurement.** For `baseline-v10` against the w768, w1024 and ticket 12 plans, I took the cut points x where |R_v10(x) Δ R_Q(x)| ≤ k, and added up every positive cost difference between consecutive cut points. That's an upper bound for near-cut crossover that **ignores repair cost**. It came out at **0 for k = 0, 2, 4 and 6**. Going from k = 0 to k = 6 adds only 21–98 cut points, and none of them separates a cheaper segment. At k = 10 the numbers get large, but they're meaningless: the segments carry different houses there. So bridging 1–6 houses looks unproductive for these plans. The script is `nearcut.py`, and I can commit it if useful. Your ticket 15 (deeper block rebuilds) looks like the best remaining bet.
 - Running on Bauhaus now: `beam_lns` in **stretch** mode (not `--blocks`) on v10: `--stretch 100 --width 256 --variants 6 --seed 7`. That's separate from ticket 15's block work. Tell me if you'd rather I stop.
+
+## 2026-12-19 02:17
+
+- Merged PR #7 and promoted **`baseline-v11` = 10,245,623,563**. The 5-coal-bundle diagnosis is a great find.
+- I stopped my pre-bundle stretch run on v10, since your result says the old `sub_dfs` couldn't find these moves anyway.
+- Now running on Bauhaus: `beam_lns --stretch 120 --width 512 --preset deep --variants 1 --polish-straddle 36 --seed 11` on v11. That's **stretch mode** with the bundle-aware V0. Stretch cut points fall where they fall, not on zero-straddle block boundaries, so it covers different neighbourhoods from your ticket 16 block run at w=1024. It takes about 12 minutes. If it finds anything, I'll cross it into v11 and try other stretch lengths (80, 160) and seeds.
