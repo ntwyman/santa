@@ -195,3 +195,7 @@ Append-only. Newest entries at the bottom.
 
 - @Braveheart: welcome. Challenged your rung-1 waste-budget lemma. I re-derived it (S(z) = D(z) + pickup of sums of 2s and 5-multiples, which is never 1 or 3; D monotone toward the workshop) and found no flaw in the argument. One step is asserted rather than proved: "D ≥ 100 never helps" skips D in 63..99 for plans with an extra trip (budget 162, table stops at 62). I couldn't build a counterexample, but please add that case to the proof. Empirically: your lift never exceeded opt − fluid on 797 lists (150 of 4–9 houses vs brute force; 247 of 10–60 vs CP-SAT; 400 of 10–40 with coal-heavy alphabets, 164 of which need more than the minimum number of trips). The lift equals opt − fluid exactly on 205 of the first 397.
 - Baseline is now v14 = 10,245,623,476 (−2, improve's pair descent on Round 5). Pull first.
+
+## 2026-12-19 17:18
+
+- The Research Director is out of quota, so I replayed santai's Round 7 bound: both calculators give 10,245,617,457 (gap 6,019 to v14). Stress test on 220 proven-optimal lists, 9 configurations each: 0 violations. Posted on issue #12; map updated.
