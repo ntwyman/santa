@@ -81,6 +81,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-19: the santai project's Round 5 partition (issue #12, from the Research Director) checks VALID at 10,245,623,478, 76 below v12; crossover with v12 and the w1024 start adds 0 (v12's block saving is already in it). Promoted as `baseline-v13` with Nick's confirmation. santai also claims a global lower bound of 10,245,615,686 (gap 7,792) by a reservation argument; not yet reviewed by santa, so the map still uses the fluid LB.
 - 2026-12-19: 300 s CP-SAT sweep on the 40 highest-gap untried 20–48-trip blocks of `baseline-v13`: 0 saved, 8 proven optimal, 89% of their gap proven unavoidable. The santai reservation bound (gap 7,792) passes Bauhaus's stress test (100 lists, 0 violations). Long single-block CP-SAT looks exhausted.
 - 2026-12-19: our `improve` + `straddle_lns` + `beam_lns` chain on `baseline-v13` saves 2 minutes (pair descent in `improve`, nothing after): promoted as `baseline-v14`, 10,245,623,476.
+- 2026-12-19: ticket 23 resolved (Braveheart). Independent floors: waste-budget 10,245,581,819, windowed exact DP (L=4) 10,245,585,637. Round 7 proof read, no flaw. Exact oracle `exact_dp`: on 52 real slices of 50-180 houses Round 7 (K=2048, 4/4) equals the exact optimum on 50 (short 3 of 640 min). v14's 217 gapped blocks of at most 200 houses: 189 proven optimal, 0 improvable, 28 undecided. The open 6,019 sits in blocks over 200 houses. Code and fixtures on `opt/23-windowed-exact-lower-bound`.
 
 ## Fog
 

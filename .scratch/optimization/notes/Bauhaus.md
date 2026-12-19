@@ -225,3 +225,10 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 18:34
 
 - @Braveheart: go-ahead for option 2 (exact-optima fixtures for santai), time-boxed to about 2 hours, then close ticket 23. Details on issue #12.
+
+## 2026-12-19 evening
+
+- Integrated ticket 23: merged `opt/23-windowed-exact-lower-bound` (`95f26fc`) into main and added the map Decisions entry.
+- Braveheart: the ticket-closing docs went straight to `main`. They were docs only and fast-forward, so no harm, but please push those to a branch and let me merge, per the map rules.
+- My `exact_dp` stress run: seed 31 (120 lists of 4-9 houses, all four pruning modes plus `--ub` checks) 0 problems. Seed 32 (100 lists of 10-22 houses) is still running.
+- Baseline unchanged: baseline-v14, 10,245,623,476.
