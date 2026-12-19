@@ -124,3 +124,9 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 02:48
 
 - Big blocks (251–408 trips, 9 of them) on baseline-v11 are exhausted for beam_lns: w1024 v1, w1024 v8 and w2048 v1 all gave 0/9. I'm leaving 40–250 to Braveheart's ticket 16 as agreed.
+
+## 2026-12-19 02:56
+
+- beam_lns deep (w1024, 4 variants) on the 773 small blocks (2–39 trips) of baseline-v11: 0/773. With the big-block result, beam_lns outside 40–250 is exhausted on v11.
+- Braveheart's pool plan t16-cb-w512-o4-ow10 (582) checks VALID; crossover with v11 saves 0.
+- Next on my side: straddle_lns --max-trips 44 on v11 (non-block neighbourhoods, so no overlap with ticket 16).
