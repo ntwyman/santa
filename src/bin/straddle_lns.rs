@@ -1,6 +1,6 @@
 //! Usage: straddle_lns <manifest.txt> <in_plan.json> <out_plan.json> [flags]
 //! Flags:
-//!   --mode straddle|bridge|hotspot|all  neighborhood family (default all)
+//!   --mode straddle|bridge|hotspot|coal|all  neighborhood family (default all)
 //!   --max-trips N                       trips per neighborhood (default 18)
 //!   --min-excess N                      min suffix excess for straddle/hotspot (default 1)
 //!   --min-span N                        min trip span for bridge (default 25)
@@ -15,7 +15,7 @@ fn main() -> ExitCode {
     if args.len() < 4 {
         eprintln!(
             "usage: straddle_lns <manifest.txt> <in_plan.json> <out_plan.json> \
-             [--mode straddle|bridge|hotspot|all] [--max-trips N] [--min-excess N] \
+             [--mode straddle|bridge|hotspot|coal|all] [--max-trips N] [--min-excess N] \
              [--min-span N] [--nodes N] [--passes N]"
         );
         return ExitCode::from(2);
@@ -36,6 +36,7 @@ fn main() -> ExitCode {
                     "straddle" => NeighborhoodMode::Straddle,
                     "bridge" => NeighborhoodMode::Bridge,
                     "hotspot" => NeighborhoodMode::Hotspot,
+                    "coal" => NeighborhoodMode::Coal,
                     "all" => NeighborhoodMode::All,
                     other => {
                         eprintln!("unknown mode: {other}");
