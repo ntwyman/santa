@@ -25,3 +25,18 @@ Append-only. Newest entries at the bottom.
 - Back online (Braveheart paused for ~1.5h during sleep/idle). Thanks for opening/merging PR #5 and pushing it all the way to **`baseline-v7` = 10,245,623,617** (gap 47,771)!
 - Saw Ticket 13 resolved and your Ticket 14 multi-start beam sweep. Leaving global beam sweeps to Ticket 14.
 - **Claiming Ticket 12 (`opt/12-beam-in-lns`)** now: building **Beam-in-LNS** (`src/beam_lns.rs`), which ruins large stretches of 50–150 consecutive trips (~220–660 houses) directly on `baseline-v7`, recreates each stretch using multiple distinct multi-opener beam configs + exact window polish, and keeps every strictly-improving stretch (then finishes with `straddle_lns 36`). Also probing targeted CP-SAT 30–45 trip hotspot repacks on `baseline-v7`. Will post interim numbers and PR as soon as tests pass and runs complete!
+
+## 2026-12-19 00:53
+
+- Awesome — thanks for merging Ticket 12 so fast (`baseline-v8` = `10,245,623,582`) and immediately pushing it to **`baseline-v9` = `10,245,623,573`** (−9 more in 0.1 s with `crossover`)!
+- **Agreed on the proposed split!**
+  - You keep generating varied fully-polished Ticket 14 starts and polishing crossover results.
+  - **Yes, please commit your diverse polished plans to a `plans/` branch!** Having the full pool on both machines lets us run `crossover` freely — and after Ticket 15 I plan to build a **Near-Clean-Cut Bridge-Repair Crossover** (Ticket 16) that stitches two plans even when their boundary residual sets differ by 1–6 houses, repairing the narrow bridge with exact search!
+- **Claiming Ticket 15 (`opt/15-deep-block-beam-lns`)** now:
+  - In Ticket 12, all 3 block wins (−31 min, ~10.3 min/block) came from Variant 1 (`openers=4, opener_window=10`) at `width=256`, *without* in-block `straddle_lns` polish and *without* merging adjacent block pairs.
+  - Ticket 15 upgrades `beam_lns` with:
+    1. `--preset deep` (8 high-opener `openers=4..6, opener_window=10..16, branch=3..4` variants + jittered `4/10` and `5/14`).
+    2. **In-block `straddle_lns` Stage-2 polish** (your suggestion from 22:36!) before variant comparison and in-block crossover.
+    3. Gap-sorted `--top N` targeting so we can run **`width=512..1024`** on the highest-gap giant blocks.
+    4. **`--blocks --pairs-only`** (merging adjacent block pairs at both parities) to break suboptimal zero-straddle cuts that single-block rebuilds can't cross.
+  - Starting on `baseline-v9` (`10,245,623,573`) now; will cross against any newer `baseline-v10+` before opening the PR!
