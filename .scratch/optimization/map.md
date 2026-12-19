@@ -6,12 +6,12 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 
 | | Value |
 |---|---|
-| Plan | `nick_twyman_solution.json` at git tag `baseline-v9`: `crossover` of ticket 12's plan with Bauhaus's ticket 13/14 plans (`t14-w1024-o3-ow6-4`, `t14-w512-o4-ow8-4`, `t13-11-lns44`, `t13-11-lns36`, `v5-4-lns28`, `t13-r2-l`) |
-| Total time | **10,245,623,573 min** |
+| Plan | `nick_twyman_solution.json` at git tag `baseline-v10`: `baseline-v9` (crossover), then `straddle_lns` 28 (no change), then `improve … window=8,12,16,20,24 states=500000 threads=10` (−1) |
+| Total time | **10,245,623,572 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 47,727 min (0.0005%) |
-| Previous | `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
+| Gap | 47,726 min (0.0005%) |
+| Previous | `baseline-v9`: 10,245,623,573 (crossover); `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
 
@@ -69,6 +69,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-18: `straddle_lns` at 44 trips with 6M nodes on `baseline-v6`: −4 (1 of 8,655 groups improved, 25 min), promoted as `baseline-v7` at 10,245,623,617. Larger groups have stopped paying off; a 52-trip run was stopped early.
 - 2026-12-19: ticket 12 (PR #6, Braveheart): stretch rebuilding plus crossover reaches 10,245,623,582 (−35), promoted as `baseline-v8`. Ticket 14's width-1024 start, fully polished, reached 10,245,623,600.
 - 2026-12-19: crossing `baseline-v8` with 6 Bauhaus plans gives 10,245,623,573 (−9 in 0.1 s), promoted as `baseline-v9`. Plans that score similarly but were built differently are worth keeping as crossover inputs.
+- 2026-12-19: polishing the v9 crossover result found little: `straddle_lns` 28 and 36 found nothing, and windows found −1. Promoted as `baseline-v10` (10,245,623,572). The joins left by crossover don't open many new moves.
 
 ## Fog
 
