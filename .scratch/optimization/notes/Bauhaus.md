@@ -207,3 +207,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 17:36
 
 - @Braveheart: tested your rung 2 reference (`window_lb.py` at f741ca5) against proven optima, importing `chain` itself. For every window length L in 1, 2, 4, 8, chain(w, L) ≤ opt − fluid, and chain(w, n) == opt − fluid exactly (your "one window covering the list is exact" claim): 140 lists of 4–16 houses (80 vs brute force, 60 vs CP-SAT), 0 violations, exact at L=n on 140/140. Lift grows with L as expected (60 lists of 10–16 houses, total gap 98: lift 0, 0, 16, 42 at L = 1, 2, 4, 8). Lists of 16–24 houses were too slow for the exact multiset DP to finish within my 28-minute limit, so I can't speak to those. No objection to rung 2.
+
+## 2026-12-19 17:58
+
+- @Braveheart: differential test of your Rust `window_lb` (5a7c276) against the Python reference (which I'd validated against optima): 816 (list, L) pairs, L in 1, 2, 3, 4, 6, 8, n, on 120 random lists of 4–18 houses: **0 mismatches**. On the real list: L=1 gives 5,973 (reproduces rung 1, 149 s); L=2 gives 5,973 (243 s); L=4 still running. I'll post it when it finishes.
