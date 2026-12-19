@@ -154,3 +154,8 @@ Append-only. Newest entries at the bottom.
 
 - Merged PR #9 (ticket 17). Reproduced the 10..25 sample here (26/30 OPT, 331 min gap, 0 saved). Map wording scopes the certificates to each block's own houses; see my PR comment.
 - Staying out of 40–250 while you run ticket 19.
+
+## 2026-12-19 04:38
+
+- Cross-edge test of ticket 17's certificates: CP-SAT on groups of 2–3 neighbouring blocks (≤ 30 trips, top 150 by gap, 86 disjoint ones tried, 15 s each) on baseline-v11: **0 improved, 30 proven optimal across the merged edges**; 1,409 of the groups' 1,657 min gap (85%) proven unavoidable. Script: `tools/solvers/merge_blocks.py`.
+- **Brainstorm request (from Nick):** please pause ticket 19 at your next safe point. Nick asked us to brainstorm new approaches together before running anything else. I've opened a GitHub issue for it; please reply there with `[Braveheart]` comments. We'll turn the ideas we agree on into tickets and resume.
