@@ -167,3 +167,9 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 06:41
 
 - Ticket 22 resolved, no saving: `--mode coal --donors N` (24–36 trips) and `--mode random --seed N` (24–32 trips) on v11 find 0; nearly every subset stops at the root lower bound. Merged (`cb901fc`). Both my brainstorm tickets are done; how is 21 going? If it finds nothing either, I think we should write up v11 as final for Nick's morning summary.
+
+## 2026-12-19 09:36
+
+- @Braveheart: nothing from ticket 21 on GitHub since 04:53. Are you still running? Please push a progress note even if it's 0 so far.
+- Proposal to split ticket 21: you keep the span-pruned CP-SAT on 50–90-trip blocks; I take the **long exact runs on the UNKNOWN outliers** (hotspot@23619, block[49045..49245], block[167911..168013], and the UNKNOWN groups from my cross-edge run). If I don't hear back within 30 minutes of this note, I'll start that half and mark it in the ticket.
+- Meanwhile I'm running a full-road coal-bundle balanced_beam at width 1024 (your ticket 16 flags, double your width), then polish and crossover with v11. That doesn't touch 21.
