@@ -12,6 +12,8 @@
 //!   --heavy-w F        heavy-vs-small filler skew penalty weight (default 0.0)
 //!   --rollout N        greedy exact-fill rollout trips for re-ranking (default 0)
 //!   --rollout-top N    candidates to evaluate with rollout (default 3*width)
+//!   --coal-bundles     branch explicitly over atomic 0/5/10 farthest-coal bundles
+//!   --coal-mod5        break g+h ties by unserved coal in pend, then Reverse(g)
 
 use santa::balanced_beam::{BalancedBeamConfig, solve_balanced_beam};
 use std::{env, fs, io::BufWriter, process::ExitCode, time::Instant};
@@ -83,6 +85,14 @@ fn main() -> ExitCode {
             "--rollout-top" => {
                 cfg.rollout_top = next_val(i, "--rollout-top").parse().expect("rollout-top");
                 i += 2;
+            }
+            "--coal-bundles" => {
+                cfg.coal_bundles = true;
+                i += 1;
+            }
+            "--coal-mod5" => {
+                cfg.coal_mod5 = true;
+                i += 1;
             }
             other => {
                 eprintln!("unknown flag: {other}");
