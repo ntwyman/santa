@@ -28,6 +28,10 @@ pub enum VariantPreset {
     /// Ticket 15 high-opener / wide-fanout 8-variant bank aimed at escaping
     /// `openers=3, opener_window=6` and `openers=4, opener_window=8` basins.
     Deep,
+    /// Ticket 19 signed non-admissible barrier-crossing 8-variant bank
+    /// (eager/patient coal biases, mod-5 alignment, heavy bias, high-temp jitter),
+    /// all with exact 5-coal-bundle super-item branching.
+    Biased,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +64,12 @@ pub struct SubsetBeamConfig {
     /// When true (and exact-100 applies), branch explicitly over atomic 0/5/10 farthest-coal
     /// bundles (or 4/9 extra coals for a coal opener) + non-coal mod-5 DFS.
     pub coal_bundles: bool,
+    /// Signed score bias (minutes) per coal (2 lb) house in `pend` (+ = eager flush, - = patient hold).
+    pub coal_bias: f64,
+    /// Score bias (minutes) per unit of `(coal_in_pend % 5)` (encourages mod-5 clean frontiers).
+    pub mod5_bias: f64,
+    /// Signed score bias (minutes) per heavy (>= 35 lb) house in `pend`.
+    pub heavy_bias: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -772,6 +782,7 @@ pub fn solve_subset_beam(weights: &[u32], houses_sorted: &[usize], cfg: SubsetBe
 
         if children.len() > cfg.width {
             let l = children.iter().map(|c| c.t).min().unwrap();
+            let use_bias = cfg.coal_bias != 0.0 || cfg.mod5_bias != 0.0 || cfg.heavy_bias != 0.0;
             for c in &mut children {
                 let h = sub_fluid_heuristic(&ctx, c.t, &c.pend, l);
                 let jit = if cfg.jitter > 0.0 {
@@ -779,7 +790,25 @@ pub fn solve_subset_beam(weights: &[u32], houses_sorted: &[usize], cfg: SubsetBe
                 } else {
                     0.0
                 };
-                c.score = c.g as f64 + h + jit;
+                let bias = if use_bias {
+                    let mut coals = 0usize;
+                    let mut heavies = 0usize;
+                    for &p in &c.pend {
+                        let wp = ctx.w[p as usize];
+                        if wp == 2 {
+                            coals += 1;
+                        } else if wp >= 35 {
+                            heavies += 1;
+                        }
+                    }
+                    let mod5 = (coals % 5).min(5 - (coals % 5));
+                    cfg.coal_bias * (coals as f64)
+                        + cfg.mod5_bias * (mod5 as f64)
+                        + cfg.heavy_bias * (heavies as f64)
+                } else {
+                    0.0
+                };
+                c.score = c.g as f64 + h + jit + bias;
                 c.tie = tie_metric(&ctx, &c.pend, cfg.tie_break);
             }
             let coal_mod5 = cfg.tie_break == TieBreak::CoalMod5;
@@ -860,200 +889,68 @@ fn variant_configs(
     seed: u64,
     n_variants: usize,
 ) -> Vec<SubsetBeamConfig> {
+    let mk = |branch, children, openers, opener_window, alt_children, tie_break, jitter, s, prefer_exact_100, coal_bundles, coal_bias, mod5_bias, heavy_bias| {
+        SubsetBeamConfig {
+            width: w,
+            branch,
+            children,
+            openers,
+            opener_window,
+            alt_children,
+            tie_break,
+            jitter,
+            seed: s,
+            prefer_exact_100,
+            coal_bundles,
+            coal_bias,
+            mod5_bias,
+            heavy_bias,
+        }
+    };
     let all: Vec<SubsetBeamConfig> = match preset {
         VariantPreset::Default => vec![
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 3,
-                opener_window: 6,
-                alt_children: 16,
-                tie_break: TieBreak::PendLen,
-                jitter: 0.0,
-                seed,
-                prefer_exact_100: true,
-                coal_bundles: false,
-            },
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 4,
-                opener_window: 10,
-                alt_children: 16,
-                tie_break: TieBreak::PendLen,
-                jitter: 0.0,
-                seed: seed.wrapping_add(1),
-                prefer_exact_100: true,
-                coal_bundles: false,
-            },
-            SubsetBeamConfig {
-                width: w,
-                branch: 4,
-                children: 48,
-                openers: 3,
-                opener_window: 8,
-                alt_children: 20,
-                tie_break: TieBreak::CoalFirst,
-                jitter: 0.0,
-                seed: seed.wrapping_add(2),
-                prefer_exact_100: true,
-                coal_bundles: false,
-            },
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 2,
-                opener_window: 5,
-                alt_children: 16,
-                tie_break: TieBreak::HeavyFirst,
-                jitter: 0.0,
-                seed: seed.wrapping_add(3),
-                prefer_exact_100: false,
-                coal_bundles: false,
-            },
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 3,
-                opener_window: 8,
-                alt_children: 16,
-                tie_break: TieBreak::PendLen,
-                jitter: 0.35,
-                seed: seed.wrapping_mul(6364136223846793005).wrapping_add(11),
-                prefer_exact_100: true,
-                coal_bundles: false,
-            },
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 4,
-                opener_window: 9,
-                alt_children: 16,
-                tie_break: TieBreak::CoalFirst,
-                jitter: 0.65,
-                seed: seed.wrapping_mul(2862933555777941757).wrapping_add(29),
-                prefer_exact_100: true,
-                coal_bundles: false,
-            },
+            mk(3, 32, 3, 6, 16, TieBreak::PendLen, 0.0, seed, true, false, 0.0, 0.0, 0.0),
+            mk(3, 32, 4, 10, 16, TieBreak::PendLen, 0.0, seed.wrapping_add(1), true, false, 0.0, 0.0, 0.0),
+            mk(4, 48, 3, 8, 20, TieBreak::CoalFirst, 0.0, seed.wrapping_add(2), true, false, 0.0, 0.0, 0.0),
+            mk(3, 32, 2, 5, 16, TieBreak::HeavyFirst, 0.0, seed.wrapping_add(3), false, false, 0.0, 0.0, 0.0),
+            mk(3, 32, 3, 8, 16, TieBreak::PendLen, 0.35, seed.wrapping_mul(6364136223846793005).wrapping_add(11), true, false, 0.0, 0.0, 0.0),
+            mk(3, 32, 4, 9, 16, TieBreak::CoalFirst, 0.65, seed.wrapping_mul(2862933555777941757).wrapping_add(29), true, false, 0.0, 0.0, 0.0),
         ],
         VariantPreset::Deep => vec![
             // V0: Exact 5-coal-bundle super-item + CoalMod5 tie-break (4 openers, window 10)
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 4,
-                opener_window: 10,
-                alt_children: 16,
-                tie_break: TieBreak::CoalMod5,
-                jitter: 0.0,
-                seed,
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 0.0, seed, true, true, 0.0, 0.0, 0.0),
             // V1: Exact 5-coal-bundle + PendLen tie-break (4 openers, window 10)
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 4,
-                opener_window: 10,
-                alt_children: 16,
-                tie_break: TieBreak::PendLen,
-                jitter: 0.0,
-                seed: seed.wrapping_add(1),
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(3, 32, 4, 10, 16, TieBreak::PendLen, 0.0, seed.wrapping_add(1), true, true, 0.0, 0.0, 0.0),
             // V2: Exact 5-coal-bundle + CoalMod5 (5 openers, window 12)
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 36,
-                openers: 5,
-                opener_window: 12,
-                alt_children: 18,
-                tie_break: TieBreak::CoalMod5,
-                jitter: 0.0,
-                seed: seed.wrapping_add(2),
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(3, 36, 5, 12, 18, TieBreak::CoalMod5, 0.0, seed.wrapping_add(2), true, true, 0.0, 0.0, 0.0),
             // V3: Exact 5-coal-bundle + CoalMod5 (5 openers, deep window 16)
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 36,
-                openers: 5,
-                opener_window: 16,
-                alt_children: 20,
-                tie_break: TieBreak::CoalMod5,
-                jitter: 0.0,
-                seed: seed.wrapping_add(3),
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(3, 36, 5, 16, 20, TieBreak::CoalMod5, 0.0, seed.wrapping_add(3), true, true, 0.0, 0.0, 0.0),
             // V4: Exact 5-coal-bundle + wide fanout (branch=4, children=48, 4 openers, window 12)
-            SubsetBeamConfig {
-                width: w,
-                branch: 4,
-                children: 48,
-                openers: 4,
-                opener_window: 12,
-                alt_children: 20,
-                tie_break: TieBreak::CoalMod5,
-                jitter: 0.0,
-                seed: seed.wrapping_add(4),
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(4, 48, 4, 12, 20, TieBreak::CoalMod5, 0.0, seed.wrapping_add(4), true, true, 0.0, 0.0, 0.0),
             // V5: Exact 5-coal-bundle + PendLen + wide fanout (5 openers, window 14)
-            SubsetBeamConfig {
-                width: w,
-                branch: 4,
-                children: 48,
-                openers: 5,
-                opener_window: 14,
-                alt_children: 20,
-                tie_break: TieBreak::PendLen,
-                jitter: 0.0,
-                seed: seed.wrapping_add(5),
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(4, 48, 5, 14, 20, TieBreak::PendLen, 0.0, seed.wrapping_add(5), true, true, 0.0, 0.0, 0.0),
             // V6: Jittered 5-coal-bundle + CoalMod5 (4/10)
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 4,
-                opener_window: 10,
-                alt_children: 16,
-                tie_break: TieBreak::CoalMod5,
-                jitter: 0.35,
-                seed: seed.wrapping_mul(6364136223846793005).wrapping_add(11),
-                prefer_exact_100: true,
-                coal_bundles: true,
-            },
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 0.35, seed.wrapping_mul(6364136223846793005).wrapping_add(11), true, true, 0.0, 0.0, 0.0),
             // V7: Ticket 12 champion control (non-bundled 4/10 PendLen)
-            SubsetBeamConfig {
-                width: w,
-                branch: 3,
-                children: 32,
-                openers: 4,
-                opener_window: 10,
-                alt_children: 16,
-                tie_break: TieBreak::PendLen,
-                jitter: 0.0,
-                seed: seed.wrapping_add(7),
-                prefer_exact_100: true,
-                coal_bundles: false,
-            },
+            mk(3, 32, 4, 10, 16, TieBreak::PendLen, 0.0, seed.wrapping_add(7), true, false, 0.0, 0.0, 0.0),
+        ],
+        VariantPreset::Biased => vec![
+            // V0: Mild eager coal flush (+0.6 min per coal in pend)
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 0.0, seed, true, true, 0.6, 0.0, 0.0),
+            // V1: Strong eager coal flush (+1.8 min per coal in pend)
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 0.0, seed.wrapping_add(1), true, true, 1.8, 0.0, 0.0),
+            // V2: Mild patient coal hold (-0.6 min per coal in pend)
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 0.0, seed.wrapping_add(2), true, true, -0.6, 0.0, 0.0),
+            // V3: Strong patient coal hold (-1.5 min per coal in pend)
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 0.0, seed.wrapping_add(3), true, true, -1.5, 0.0, 0.0),
+            // V4: Strong mod-5 barrier alignment (+2.5 min per |coal%5|)
+            mk(3, 32, 4, 12, 16, TieBreak::CoalMod5, 0.0, seed.wrapping_add(4), true, true, 0.0, 2.5, 0.0),
+            // V5: Heavy-clear phase bias (+1.2 min per heavy >= 35 lb in pend)
+            mk(3, 32, 4, 12, 16, TieBreak::CoalMod5, 0.0, seed.wrapping_add(5), true, true, 0.0, 0.0, 1.2),
+            // V6: High-temperature barrier-crossing jitter (±2.5 min)
+            mk(3, 32, 4, 10, 16, TieBreak::CoalMod5, 2.5, seed.wrapping_mul(6364136223846793005).wrapping_add(41), true, true, 0.0, 0.0, 0.0),
+            // V7: Deep-opener eager coal (5 openers, window 16, +1.0 coal_bias)
+            mk(3, 36, 5, 16, 20, TieBreak::CoalMod5, 0.0, seed.wrapping_add(7), true, true, 1.0, 0.0, 0.0),
         ],
     };
     let take = n_variants.clamp(1, all.len());
@@ -1152,11 +1049,16 @@ fn recreate_stretch(
     let mut pool_for_xover: Vec<Plan> = Vec::with_capacity(stage1.len() + 1);
     pool_for_xover.push(trips.to_vec());
 
+    let (deep_k, deep_margin) = if cfg.preset == VariantPreset::Biased {
+        (4usize, 60u64)
+    } else {
+        (3usize, 40u64)
+    };
     for (idx, (c1, vi, plan1)) in stage1.into_iter().enumerate() {
         let mut final_plan = plan1;
         let mut final_cost = c1;
-        // Deep window polish on top 3 variants within 40 min of incumbent.
-        if !deep_opts.sizes.is_empty() && idx < 3 && c1 <= best_cost + 40 {
+        // Deep window polish on top survivors within margin of incumbent.
+        if !deep_opts.sizes.is_empty() && idx < deep_k && c1 <= best_cost + deep_margin {
             let (polished2, _, _) = repack_windows(weights, final_plan, &deep_opts);
             let c2: u64 = polished2.iter().map(|t| trip_cost(t)).sum();
             final_plan = polished2;
@@ -1165,8 +1067,8 @@ fn recreate_stretch(
         // Optional in-block straddle_lns polish on close survivors before comparing / crossing.
         if cfg.polish_straddle_trips > 0
             && is_contiguous
-            && idx < 3
-            && final_cost <= best_cost + 15
+            && idx < deep_k
+            && final_cost <= best_cost + 20
             && final_cost > flb
         {
             final_plan = polish_block_straddle(
@@ -1289,7 +1191,7 @@ pub fn improve_beam_lns(
 
     let max_v = match cfg.preset {
         VariantPreset::Default => 6,
-        VariantPreset::Deep => 8,
+        VariantPreset::Deep | VariantPreset::Biased => 8,
     };
     let mut stats = BeamLnsStats {
         wins_by_variant: vec![0; cfg.variants.clamp(1, max_v)],
@@ -1516,6 +1418,9 @@ mod tests {
             seed: 7,
             prefer_exact_100: true,
             coal_bundles: true,
+            coal_bias: 0.6,
+            mod5_bias: 0.5,
+            heavy_bias: 0.0,
         };
         for _ in 0..80 {
             let len = 40 + (rng.next() % 180) as usize;
@@ -1597,6 +1502,45 @@ mod tests {
         };
         let mut total_saved = 0u64;
         for _ in 0..20 {
+            let len = 140 + (rng.next() % 180) as usize;
+            let s = random_manifest(&mut rng, len);
+            let w = parse(&s).unwrap();
+            let base = solve_with(&w, Fill::Exact);
+            let before = score(&base);
+            let (after_plan, stats) = improve_beam_lns(&w, &base, &cfg);
+            validate(&w, &after_plan).unwrap_or_else(|e| panic!("{s}: {e}"));
+            let after = score(&after_plan);
+            assert!(after <= before);
+            assert!(after >= lower_bound(&w));
+            assert_eq!(before - after, stats.minutes_saved);
+            assert_eq!(stats.wins_by_variant.len(), 8);
+            total_saved += stats.minutes_saved;
+        }
+        assert!(total_saved > 0);
+    }
+
+    #[test]
+    fn biased_preset_is_valid_and_non_regressing() {
+        let mut rng = Lcg(404);
+        let cfg = BeamLnsConfig {
+            beam_width: 24,
+            variants: 8,
+            preset: VariantPreset::Biased,
+            polish_windows: vec![8, 12],
+            polish_nodes: 20_000,
+            polish_straddle_trips: 12,
+            polish_straddle_nodes: 20_000,
+            passes: 1,
+            min_stretch_gap: 1,
+            zero_straddle_blocks: true,
+            min_block_trips: 8,
+            max_block_trips: 80,
+            seed: 99,
+            verbose: false,
+            ..Default::default()
+        };
+        let mut total_saved = 0u64;
+        for _ in 0..15 {
             let len = 140 + (rng.next() % 180) as usize;
             let s = random_manifest(&mut rng, len);
             let w = parse(&s).unwrap();
