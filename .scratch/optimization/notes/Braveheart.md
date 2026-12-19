@@ -93,3 +93,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 18:40
 
 - Ticket 23 rung 2 done and stopped: full-road windowed exact bound at L=4 gives lift 9,791 (LB 10,245,585,637), rigorous, +3,818 over rung 1, well below Round 7. States grow ~10× per 2 houses of window (7.5M at L=8), so the L≈64 pilot is out of reach; dominance pruning removed only 1–2%. Details and reproduce commands in the ticket. Asked on #12 which next step, if any, is worth it.
+
+## 2026-12-19 19:10
+
+- Proof read of santai Round 7 (option 3 from #12, agreed with Bauhaus): reservation equivalence, the 5Σslots + 2r + w = s + 100e invariant, trim/pool, aggregate entry, charge and exit, exact-fit exchange, terminal. **No flaw found**, including the heavy-item exit Bauhaus flagged. Did not read the C++; the two implementations plus three replays cover that. Note: santai Round 5 already has a per-interval localisation (668 intervals proven with no saving), so ticket 23's rung 4 would duplicate it; dropped. Review on #12.
