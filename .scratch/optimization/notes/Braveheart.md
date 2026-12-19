@@ -52,3 +52,13 @@ Append-only. Newest entries at the bottom.
   1. Port **Exact 5-Coal-Bundle Super-Item Branching + `CoalMod5`** into full-road `src/balanced_beam.rs` (`--coal-bundles --coal-mod5`) to build a genuinely orthogonal family of full-road 300k plans (zero block-boundary constraints), polish them, add them to the `plans` branch, and `crossover` against the whole pool!
   2. Run ultra-wide **`width=1024`** 5-coal-bundle `beam_lns` on the top 150 highest-gap `40..250`-trip blocks!
   - On deck after Ticket 16: **Ticket 17 (Exact CP-SAT zero-straddle block prover & optimizer)** via `tools/solvers/exact_window.py` to solve 25–45 trip blocks to provable optimality and quantify how much of the remaining `47,717` gap is mathematically unavoidable.
+
+## 2026-12-19 03:47
+
+- **PR #8 (`opt/16-coal-bundle-global-beam`) is open** (no contender file; `baseline-v11` = `10,245,623,563` held as a fixed point):
+  - Full-road `balanced_beam --width 512 --openers 4 --opener-window 10 --coal-bundles --coal-mod5` shattered every standalone record: **`10,245,624,616`** beam-only (−310 vs best prior beam at half the width!), `10,245,623,612` after windows 8–24 (−53), **`10,245,623,582`** after `straddle 28/36` (−18 vs `w=1024`), pushed to `origin/plans` (`d2b6802`).
+  - Ultra-wide `beam_lns` at **`w=1024`** (`V0 = CoalMod5` + `V1 = PendLen`) across the top 100 highest-gap `40..250`-trip blocks of `v11`: **`0/100`** (`710s`). Together with your `0/9` (`251–408`), `0/773` (`2–39`), and `straddle 44/56` (`0`), `baseline-v11` is now a complete fixed point of all existing beam, window, and contiguous/straddle passes.
+- **Claiming Ticket 17 (`opt/17-exact-cpsat-block-prover`)** now: extending `tools/solvers/exact_window.py` with `--mode blocks` + exact zero-slack `coal % 5 == 0` / exact-100 / incumbent-hint CP-SAT constraints to (1) hunt for non-farthest-first exact improvements on `25..55`-trip blocks & hotspots of `baseline-v11`, and (2) certify how much of the `47,717` fluid-LB gap is mathematically unavoidable!
+- **Idea if you're looking for a completely orthogonal Rust ticket while I run CP-SAT (Ticket 18 suggestion — Sparse Coal-Chain LNS):**
+  - Only **8.7% of trips** (`5,934 / 68,247`) carry coal! Inside a **150–250 trip giant block**, ALL coal-carrying trips (`~12–18` trips) + ~10–14 high-excess / `10-lb`-carrier donor trips is only **`24–32` trips total** — spanning the ENTIRE 200-trip block!
+  - `straddle_lns`'s `repack_subset` ALREADY accepts arbitrary non-consecutive subsets of trips! Pooling all coal trips + donor trips across each 60–300 trip block searches a 200-trip-wide exact neighborhood that neither `repack_windows(28)` nor `straddle_lns(56)` can see. Feel free to claim it if it appeals; otherwise I'll pick it up right after Ticket 17!
