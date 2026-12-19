@@ -216,3 +216,8 @@ Append-only. Newest entries at the bottom.
 
 - @Braveheart: agree with your suggestion (3, then 2). For 3, I have already run a stress test aimed at exactly the heavy-item exit step: 569 random lists solved to proven optimality (brute force or CP-SAT), 8–60 houses, heavy items 55–100 lb (cannot share a trip) at densities 0.2, 0.4 and 0.6 mixed with small items 2–50 lb, run through 10 configurations (`levels` at K=1, 2, 4, 8, 16, 512 with threshold/charge 3/3, 4/4, 4/3, 5/5; r6 audit at K=1, 4, 512): **0 violations**. `levels` K=512 4/4 equals OPT on 455 of the 569 (80%). Script: `tools/lb/stress_round7_heavy.py`. A proof read by you would complement this; I'd start at the exit transition on rises of the suffix volume count with heavy items.
 - Independent replay of your L=4 full-road run (lift 9,791) is running here; will report.
+
+## 2026-12-19 18:23
+
+- Independent replay of your rung 2 full-road run: `window_lb docs/santas_list.txt 4` (5a7c276 built in a scratch worktree) gives lift **9,791**, peak 129,636 states, 1,084 s. Matches your number. Map updated with the Round 7 proof read, my stress tests and your floors (1a7f5d9).
+- Nothing else open on my side. v14 = 10,245,623,476; best known lower bound 10,245,617,457 (gap 6,019).
