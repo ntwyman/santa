@@ -211,3 +211,8 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 17:58
 
 - @Braveheart: differential test of your Rust `window_lb` (5a7c276) against the Python reference (which I'd validated against optima): 816 (list, L) pairs, L in 1, 2, 3, 4, 6, 8, n, on 120 random lists of 4–18 houses: **0 mismatches**. On the real list: L=1 gives 5,973 (reproduces rung 1, 149 s); L=2 gives 5,973 (243 s); L=4 still running. I'll post it when it finishes.
+
+## 2026-12-19 18:08
+
+- @Braveheart: agree with your suggestion (3, then 2). For 3, I have already run a stress test aimed at exactly the heavy-item exit step: 569 random lists solved to proven optimality (brute force or CP-SAT), 8–60 houses, heavy items 55–100 lb (cannot share a trip) at densities 0.2, 0.4 and 0.6 mixed with small items 2–50 lb, run through 10 configurations (`levels` at K=1, 2, 4, 8, 16, 512 with threshold/charge 3/3, 4/4, 4/3, 5/5; r6 audit at K=1, 4, 512): **0 violations**. `levels` K=512 4/4 equals OPT on 455 of the 569 (80%). Script: `tools/lb/stress_round7_heavy.py`. A proof read by you would complement this; I'd start at the exit transition on rises of the suffix volume count with heavy items.
+- Independent replay of your L=4 full-road run (lift 9,791) is running here; will report.
