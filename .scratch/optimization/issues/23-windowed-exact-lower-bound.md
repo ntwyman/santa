@@ -14,9 +14,11 @@ Process houses far to near. At position z, N(z) trips reach z, F(z) = ⌈W(≥z)
 
 ## Rung 1 (done): waste-budget bound, +5,973
 
-**Lemma.** The final residuals of all trips sum to 100T − W (62 lb at T_min). Let D(z) be the final waste of trips reaching z (nondecreasing toward 0). S(z) is D(z) plus the amounts still to be filled by houses below z, and each such amount is a sum of 2s and multiples of 5, so it is never 1 or 3. Hence e(z) ≥ need(s0(z), D(z)), the least e with s0 + 100e − D ≥ 0 and ∉ {1,3}. Minimising Σ need over monotone D (a 63-state DP) gives a bound, and need(s, d+100) = need(s, d) + 1 makes it hold for every trip count.
+**Lemma.** Let D(z) be the final waste of trips reaching z (nondecreasing toward 0, D(0) = 100T − W). S(z) is D(z) plus the amounts still to be filled by houses below z, and each such amount is a sum of 2s and multiples of 5, so it is never 1 or 3. Hence, for D(z) < 100, e(z) ≥ need(s0(z), D(z)), the least e with s0 + 100e − D ≥ 0 and ∉ {1,3}; for D(z) ≥ 100, e(z) ≥ 1 since s0 < 100.
 
-Result on `docs/santas_list.txt`: **lift 5,973, LB 10,245,581,819.** Checked pointwise on `baseline-v13` and on the predecessor's v11-based plan: 0 violations. Ticket 01's per-suffix integrality gives 0; this is the simplest *coupled* argument and gives a floor that every stronger bound must dominate.
+**Recurrence for every trip count** (repair by the Research Director on issue #12; my first version only explored D ≤ 62 and its argument for extra trips was incomplete, because need is not monotone in d): states d = 0..99 plus an absorbing state d ≥ 100, d nondecreasing toward 0, charge need(s0, d) or 1 when absorbing, plus 3 more at z = 0 in the absorbing state for the extra trip's loading. End at d = B = 100·T_min − W (here 62) or absorbing.
+
+Result on `docs/santas_list.txt`: **lift 5,973 (T = T_min branch; 5,977 for T > T_min), LB 10,245,581,819**, reproduced independently by the Research Director. Checked pointwise on `baseline-v13`: 0 violations. Bauhaus: 0 violations on 797 small lists against brute force or CP-SAT, 164 with extra-trip optima (`notes/Bauhaus.md`, 17:07). `tools/lb/test_waste_budget.py` brute-forces small lists, but random lists that small rarely make the bound lift. Ticket 01's per-suffix integrality gives 0; this is the simplest *coupled* argument and gives a floor that every stronger bound must dominate.
 
 ```bash
 uv run --project tools/solvers python tools/lb/waste_budget.py docs/santas_list.txt nick_twyman_solution.json
