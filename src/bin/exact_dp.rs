@@ -1,6 +1,6 @@
 //! Exact optimum and an optimal plan by DP over trip residuals (ticket 23 oracle).
 //!
-//! Usage: exact_dp [--force] [--dominance] [--ub <lift>] [--min-trips] [--list <houses>]
+//! Usage: exact_dp [--force] [--dominance] [--ub <lift>] [--min-trips] [--offset <a>] [--list <houses>]
 //!        (without --list, reads "n w0 w1 ..." from stdin, house 0 first, as santai's tools do)
 //!
 //! Scans houses far to near. State: excess e over the volume count and the
@@ -18,6 +18,10 @@
 //! --min-trips: only plans with the minimum trip count. Use it when the list is
 //!   a block of a longer road: there an extra trip costs about its block's
 //!   offset, not 3 plus a local index.
+//! --offset: the list is a block at zero-based offset a of a longer road, so a
+//!   trip costs 3 + a + local farthest index + 1. The fluid part grows by
+//!   a * min trips and each extra trip costs 3 + a more at the end. Lift,
+//!   fluid and opt are reported in these shifted terms.
 //! Prints one JSON line: n, weights, fluid, opt, lift, trips, excess per house,
 //! peak states, seconds. The plan is rescored independently before printing.
 use std::collections::HashMap;
@@ -62,7 +66,7 @@ fn covers(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Cost-to-go floor for a state with excess e after house z.
-fn togo(e: i64, z: usize, vol: &[i64]) -> i64 {
+fn togo(e: i64, z: usize, vol: &[i64], extra: i64) -> i64 {
     let mut h = 0;
     for zz in (0..z).rev() {
         let left = e - (vol[zz] - vol[z]);
@@ -71,10 +75,10 @@ fn togo(e: i64, z: usize, vol: &[i64]) -> i64 {
         }
         h += left;
     }
-    h + 3 * (e - (vol[0] - vol[z])).max(0)
+    h + extra * (e - (vol[0] - vol[z])).max(0)
 }
 
-fn solve(w: &[u16], force: bool, dominance: bool, ub: i64, min_trips: bool) -> Option<(i64, Vec<Vec<usize>>, usize)> {
+fn solve(w: &[u16], force: bool, dominance: bool, ub: i64, min_trips: bool, offset: i64) -> Option<(i64, Vec<Vec<usize>>, usize)> {
     let n = w.len();
     let mut suf = vec![0i64; n + 1];
     for z in (0..n).rev() {
@@ -106,7 +110,7 @@ fn solve(w: &[u16], force: bool, dominance: bool, ub: i64, min_trips: bool) -> O
             for (s, live, act) in succ {
                 let e = (s - s0[z]) / 100;
                 let cost = node.cost + e;
-                if cost + togo(e, z, &vol) > ub {
+                if cost + togo(e, z, &vol, 3 + offset) > ub {
                     continue;
                 }
                 let key = (e as u8, live);
@@ -154,7 +158,7 @@ fn solve(w: &[u16], force: bool, dominance: bool, ub: i64, min_trips: bool) -> O
         .iter()
         .enumerate()
         .filter(|(_, nd)| !min_trips || nd.e == 0)
-        .map(|(i, nd)| (i, nd.cost + 3 * nd.e as i64))
+        .map(|(i, nd)| (i, nd.cost + (3 + offset) * nd.e as i64))
         .min_by_key(|&(_, c)| c)?;
     if best > ub {
         return None;
@@ -205,7 +209,8 @@ fn main() -> ExitCode {
     let ub: i64 = args.iter().position(|a| a == "--ub").map_or(i64::MAX / 4, |i| args[i + 1].parse().expect("ub"));
     let t = std::time::Instant::now();
     let min_trips = args.iter().any(|a| a == "--min-trips");
-    let Some((lift, trips, peak)) = solve(&w, force, dominance, ub, min_trips) else {
+    let offset: i64 = args.iter().position(|a| a == "--offset").map_or(0, |i| args[i + 1].parse().expect("offset"));
+    let Some((lift, trips, peak)) = solve(&w, force, dominance, ub, min_trips, offset) else {
         eprintln!("no plan with lift <= {ub}");
         return ExitCode::FAILURE;
     };
@@ -219,7 +224,7 @@ fn main() -> ExitCode {
             assert!(!covered[i]);
             covered[i] = true;
         }
-        score += 3 + *trip.iter().max().unwrap() as i64 + 1;
+        score += 3 + offset + *trip.iter().max().unwrap() as i64 + 1;
     }
     assert!(covered.iter().all(|&c| c));
     let mut suf = 0i64;
@@ -228,7 +233,7 @@ fn main() -> ExitCode {
         suf += x as i64;
         travel += (suf + 99) / 100;
     }
-    let fluid = 3 * ((total + 99) / 100) + travel;
+    let fluid = (3 + offset) * ((total + 99) / 100) + travel;
     assert_eq!(score, fluid + lift, "rescored plan disagrees with DP");
     let mut opened = vec![0i64; w.len()];
     for trip in &trips {

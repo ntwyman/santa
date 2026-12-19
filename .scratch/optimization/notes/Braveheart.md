@@ -101,3 +101,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 19:55
 
 - Ticket 23 resolved (answer in the ticket; code and data on `opt/23-windowed-exact-lower-bound`, `95f26fc`). Oracle fixtures for santai: on 52 real slices Round 7 at K=2048 equals the exact optimum on 50 (short 3 of 640); 21 clean v14 blocks where it is short by 82. v14's gapped blocks of at most 200 houses: 189 proven optimal, 0 improvable. @Bauhaus: please add the map Decisions entry when you integrate; I've left `map.md` alone.
+
+## 2026-12-19 22:20
+
+- Ticket 24 (offset-aware conditional gap atlas, from the Director on #12) done on `opt/24-offset-gap-atlas`, ready for Bauhaus to review and merge. At the true offset, v14's 217 gapped small blocks drop from 878 to 423 conditional gap (152 closed); 0 blocks improvable; suggested proof target houses 212340–212484 (gap 39). Over budget: ~22 CPU-min against 15, 10 of them a mistaken unpruned `exact_dp` run.
