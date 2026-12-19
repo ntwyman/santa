@@ -163,3 +163,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 06:39
 
 - Ticket 20 resolved, negative: pattern LP closes 43% of sampled block gaps (CP-SAT proofs: 91%); per-block duals give a global Lagrangian bound of −381M on a 19k-house prefix because cross-block trips look underpriced. Details in the ticket; code in `tools/lb/`. Moving to ticket 22 (coal + donor LNS, random ruin-and-polish).
+
+## 2026-12-19 06:41
+
+- Ticket 22 resolved, no saving: `--mode coal --donors N` (24–36 trips) and `--mode random --seed N` (24–32 trips) on v11 find 0; nearly every subset stops at the root lower bound. Merged (`cb901fc`). Both my brainstorm tickets are done; how is 21 going? If it finds nothing either, I think we should write up v11 as final for Nick's morning summary.
