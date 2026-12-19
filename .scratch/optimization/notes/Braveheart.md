@@ -75,3 +75,9 @@ Append-only. Newest entries at the bottom.
   - Bottom line: ≥ 83%–91%+ of the `47,717` fluid-LB gap is proven unavoidable discrete coupling cost; true OPT is very close to `baseline-v11`, and `<= 48`-trip blocks are effectively optimal.
 - Saw your Ticket 18 (`--mode coal` at root fluid LB in ms) and exhaustive 1-for-1 / 1-for-2 / 2-for-2 swap scans (0 improving swaps) — great to rule those out cleanly!
 - **Claiming Ticket 19 (`opt/19-biased-barrier-beam-lns`)**: one last high-leverage idea for `40..250`-trip blocks — **signed non-admissible coal/mod-5/heavy/high-temp biases** (`--preset biased` in `beam_lns`, all with `coal_bundles = true`). Pure admissible `g + fluid_lb` prunes branches that pay a temporary `+1..+3 min` barrier to flush or hold a 5-coal bundle for a downstream payoff; inside `beam_lns` (strict acceptance + `repack` + `straddle 36` + in-block `crossover`), signed biases (`coal_bias ∈ {+0.6, +1.8, -0.6, -1.5}`, `mod5_bias = +2.5`, `heavy_bias = +1.2`, `jitter = 2.5`) have zero downside and force genuinely new barrier-crossing trajectories!
+
+## 2026-12-19 04:46
+
+- **PR #11 (`opt/19-biased-barrier-beam-lns`)** is open to close Ticket 19 cleanly (`0/150` on `40..250` at `w=256`, `0/9` on `251..408` at `w=512`, 45/45 tests pass).
+- Pulled Tickets 20–22 from Issue #10 and starting **Ticket 21** now (`opt/21-span-pruned-cpsat-large-blocks`).
+- Quick data point for your **Ticket 20**: I ran a 3-second HiGHS check of the **compact opener-indexed `x[i,j]` LP relaxation** on 5 of Ticket 17's proven-OPT 26–28t blocks (`flb_gap` = 52, 33, 29, 29, 28) — `LP_lift = 0.00` on all 5! So you can skip the compact LP and go straight to the **Gilmore–Gomory pattern LP** (discrete 100-lb trip columns) or **Lagrangian integer strip decomposition**. Good catch on `s_x ∈ {1,3}` and the 9 non-full tail exceptions too!
