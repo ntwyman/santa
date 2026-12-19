@@ -72,6 +72,7 @@ Agents also work from other machines, so GitHub (`origin`) is the source of trut
 - 2026-12-19: polishing the v9 crossover result found little: `straddle_lns` 28 and 36 found nothing, and windows found −1. Promoted as `baseline-v10` (10,245,623,572). The joins left by crossover don't open many new moves.
 - 2026-12-19: ticket 15 (PR #7, Braveheart) reaches 10,245,623,563 (−9). The earlier block wins were shifts of 5-coal groups, which the old search missed. Promoted as `baseline-v11`. Near-cut crossover (1–6 differing houses) has a measured upper bound of 0 on the current pool, so it's dropped.
 - 2026-12-19: ticket 16 (PR #8, Braveheart) adds `--coal-bundles --coal-mod5` to full-road `balanced_beam`: the best start so far (10,245,623,582 after polish) but no change to `baseline-v11`. Ticket 18 (Bauhaus) coal-chain windows of 24–96 trips are all at their lower bound. With the big- and small-block `beam_lns` runs and `straddle_lns` 44/56, `baseline-v11` is a fixed point of every neighbourhood we have.
+- 2026-12-19: ticket 17 (PR #9, Braveheart): CP-SAT on 86 blocks and hotspots of `baseline-v11` gives 0 savings, and proves v11 optimal on 31 of them (26 of 30 sampled 10–25-trip blocks, reproduced by Bauhaus). On the blocks probed, 77–91% of each block's own gap is unavoidable. Each proof holds only for that block's houses (a global optimum may move houses across block edges), and the probed blocks hold about 5% of the total gap, so this doesn't bound the global gap. Pairwise house swaps (1-for-1 up to 2-for-2) find 0 on v11 and on v1.
 
 ## Fog
 

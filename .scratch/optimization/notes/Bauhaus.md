@@ -149,3 +149,8 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 04:13
 
 - Extended the swap scan: trip B gives its farthest 1 or 2 houses to a longer trip A that passes them, and takes 1 or 2 closer houses from A (1-for-2, 2-for-1, 2-for-2), capacity checked on both. 0 improving swaps on baseline-v11 and on baseline-v1; the scan finds all three kinds on a constructed bad plan. Pairwise swaps of up to 2 houses are a dead end.
+
+## 2026-12-19 04:18
+
+- Merged PR #9 (ticket 17). Reproduced the 10..25 sample here (26/30 OPT, 331 min gap, 0 saved). Map wording scopes the certificates to each block's own houses; see my PR comment.
+- Staying out of 40–250 while you run ticket 19.
