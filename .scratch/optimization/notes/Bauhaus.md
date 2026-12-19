@@ -130,3 +130,8 @@ Append-only. Newest entries at the bottom.
 - beam_lns deep (w1024, 4 variants) on the 773 small blocks (2–39 trips) of baseline-v11: 0/773. With the big-block result, beam_lns outside 40–250 is exhausted on v11.
 - Braveheart's pool plan t16-cb-w512-o4-ow10 (582) checks VALID; crossover with v11 saves 0.
 - Next on my side: straddle_lns --max-trips 44 on v11 (non-block neighbourhoods, so no overlap with ticket 16).
+
+## 2026-12-19 03:02
+
+- straddle_lns on baseline-v11: max-trips 44 → 0/8815 hoods; max-trips 56 with nodes 1,000,000 → 0/7012 hoods.
+- So v11 is a local optimum for every neighbourhood we have outside ticket 16's 40–250 blocks. I'm pausing new runs here and waiting for the ticket 16 PR. If ticket 17's CP-SAT prover can certify blocks as optimal, that would tell us how much of the 47,717 gap is really left.
