@@ -27,6 +27,10 @@ pub enum NeighborhoodMode {
     Straddle,
     Bridge,
     Hotspot,
+    /// Sliding windows over only the trips that carry coal or have free
+    /// capacity, skipping the full coal-free trips between them. Not part of
+    /// `All`, so existing runs are unchanged.
+    Coal,
     All,
 }
 
@@ -497,6 +501,29 @@ fn build_neighborhoods(
         }
     }
 
+    if mode == NeighborhoodMode::Coal {
+        let interesting: Vec<usize> = (0..m)
+            .filter(|&tid| {
+                let t = &plan[tid];
+                let load: u32 = t.iter().map(|&h| weights[h]).sum();
+                load < CAPACITY || t.iter().any(|&h| weights[h] == 2)
+            })
+            .collect();
+        if interesting.len() >= 2 {
+            let w = max_t.min(interesting.len());
+            let stride = (w / 2).max(1);
+            let mut start = 0usize;
+            loop {
+                let end = (start + w).min(interesting.len());
+                raw.push(interesting[end - w..end].to_vec());
+                if end == interesting.len() {
+                    break;
+                }
+                start += stride;
+            }
+        }
+    }
+
     raw
 }
 
@@ -573,6 +600,7 @@ fn improve_straddle_lns_impl(
         NeighborhoodMode::Straddle => &[NeighborhoodMode::Straddle],
         NeighborhoodMode::Bridge => &[NeighborhoodMode::Bridge],
         NeighborhoodMode::Hotspot => &[NeighborhoodMode::Hotspot],
+        NeighborhoodMode::Coal => &[NeighborhoodMode::Coal],
     };
 
     let mut stats = LnsStats::default();
@@ -746,6 +774,31 @@ mod tests {
             total_saved += stats.minutes_saved;
         }
         assert!(total_saved > 0, "expected strict savings across 200 random manifests");
+    }
+
+    #[test]
+    fn coal_mode_never_regresses_and_keeps_adr0001() {
+        let mut rng = Lcg(0xC0A1);
+        let cfg = StraddleLnsConfig {
+            mode: NeighborhoodMode::Coal,
+            max_trips: 10,
+            node_limit: 50_000,
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            let len = 15 + (rng.next() % 250) as usize;
+            let s = random_manifest(&mut rng, len);
+            let w = parse(&s).unwrap();
+            let base = solve_with(&w, Fill::Plain);
+            let before = score(&base);
+            let (after_plan, stats) = improve_straddle_lns(&w, &base, cfg);
+            validate(&w, &after_plan).unwrap_or_else(|e| panic!("{s}: {e}"));
+            assert_eq!(before - score(&after_plan), stats.minutes_saved, "{s}");
+            assert_eq!(trip_max(after_plan.last().unwrap()), w.len() - 1);
+            for t in &after_plan {
+                assert!(t.windows(2).all(|p| p[0] > p[1]));
+            }
+        }
     }
 
     #[test]
