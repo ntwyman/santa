@@ -10,7 +10,8 @@ Goal: lower the total time of `nick_twyman_solution.json` below the baseline, on
 | Total time | **10,245,623,478 min** |
 | Trips | 68,247 (the minimum: ⌈6,824,638 / 100⌉) |
 | Lower bound | 10,245,575,846 min |
-| Gap | 47,632 min (0.0005%) |
+| Gap | 47,632 min (0.0005%) to the fluid LB that `check` prints |
+| Reservation LB | 10,245,615,686 (santai, cap 2048; gap 7,792). Not proven by santa, but stress-tested by Bauhaus on 100 lists solved to optimality at caps 1–512 with 0 violations (issue #12). Use it to judge how much is left, not for promotion. |
 | Previous | `baseline-v12` (ticket 21, long CP-SAT run): 10,245,623,554, gap 47,708; `baseline-v11` (ticket 15): 10,245,623,563, gap 47,717; `baseline-v10`: 10,245,623,572; `baseline-v9`: 10,245,623,573 (crossover); `baseline-v8`: 10,245,623,582 (ticket 12); `baseline-v7`: 10,245,623,617; `baseline-v6`: 10,245,623,621; `baseline-v5`: 10,245,623,735, gap 47,889; `baseline-v4` (ticket 07): 10,245,623,781, gap 47,935; `baseline-v3` (ticket 10): 10,245,623,824, gap 47,978; `baseline-v2` (ticket 05): 10,245,624,017, gap 48,171; `baseline-v1`, farthest-first + exact fill (ADR-0002): 10,245,739,709, gap 163,863 |
 
 The **baseline** moves only when `check` reports a candidate VALID with a strictly lower total time. When that happens, overwrite `nick_twyman_solution.json`, update this table, and record the change under Decisions so far.
