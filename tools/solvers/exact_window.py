@@ -87,6 +87,35 @@ class SolveResult:
     elapsed_s: float
 
 
+def weight_span_limit(w: int, profile: str) -> int:
+    """Per-weight max house-index span (j - i) for primal search on large blocks."""
+    if profile == "standard":
+        if w >= 35:
+            return 24
+        if w >= 20:
+            return 42
+        if w >= 5:
+            return 70
+        return 160
+    if profile == "tight":
+        if w >= 35:
+            return 16
+        if w >= 20:
+            return 30
+        if w >= 5:
+            return 50
+        return 120
+    if profile == "wide":
+        if w >= 35:
+            return 32
+        if w >= 20:
+            return 55
+        if w >= 5:
+            return 90
+        return 200
+    raise ValueError(f"unknown weight-span profile: {profile}")
+
+
 def solve_pool_cpsat(
     weights: list[int],
     houses: list[int],
@@ -94,6 +123,7 @@ def solve_pool_cpsat(
     time_limit_s: float = 10.0,
     workers: int = 8,
     max_pos_span: int | None = None,
+    weight_spans: str | None = None,
     strictly_improve: bool = False,
 ) -> SolveResult:
     from ortools.sat.python import cp_model
@@ -127,9 +157,13 @@ def solve_pool_cpsat(
     by_opener: list[list[tuple[int, cp_model.IntVar]]] = [[] for _ in range(m)]
 
     for i in range(m):
+        w_lim = weight_span_limit(ws[i], weight_spans) if weight_spans is not None else None
         for j in range(i, m):
-            if max_pos_span is not None and (j - i) > max_pos_span and (i, j) not in inc_pairs:
-                continue
+            if (i, j) not in inc_pairs:
+                if max_pos_span is not None and (j - i) > max_pos_span:
+                    continue
+                if w_lim is not None and (j - i) > w_lim:
+                    continue
             v = model.NewBoolVar(f"x_{i}_{j}")
             x[(i, j)] = v
             by_house[i].append(v)
@@ -239,7 +273,9 @@ def solve_pool_highs(
     houses: list[int],
     incumbent_trips: list[list[int]] | None = None,
     time_limit_s: float = 10.0,
+    workers: int = 8,
     max_pos_span: int | None = None,
+    weight_spans: str | None = None,
 ) -> SolveResult:
     import highspy
 
@@ -267,16 +303,25 @@ def solve_pool_highs(
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     h.setOptionValue("time_limit", float(time_limit_s))
+    h.setOptionValue("threads", int(workers))
 
+    base_const = min_trips * (LOAD_MINUTES + hs[0] + 1) if zero_slack else 0
     x_idx: dict[tuple[int, int], int] = {}
     by_house: list[list[int]] = [[] for _ in range(m)]
     by_opener: list[list[tuple[int, int]]] = [[] for _ in range(m)]
 
     for i in range(m):
+        w_lim = weight_span_limit(ws[i], weight_spans) if weight_spans is not None else None
         for j in range(i, m):
-            if max_pos_span is not None and (j - i) > max_pos_span and (i, j) not in inc_pairs:
-                continue
-            cost = float(LOAD_MINUTES + hs[j] + 1) if i == j else 0.0
+            if (i, j) not in inc_pairs:
+                if max_pos_span is not None and (j - i) > max_pos_span:
+                    continue
+                if w_lim is not None and (j - i) > w_lim:
+                    continue
+            if i == j:
+                cost = float(hs[j] - hs[0]) if zero_slack else float(LOAD_MINUTES + hs[j] + 1)
+            else:
+                cost = 0.0
             col = h.getNumCol()
             h.addVar(0.0, 1.0)
             h.changeColCost(col, cost)
@@ -286,15 +331,24 @@ def solve_pool_highs(
             by_opener[j].append((i, col))
 
     y_idx = [x_idx[(j, j)] for j in range(m)]
+    # Farthest house must open a trip.
+    h.changeColBounds(y_idx[m - 1], 1.0, 1.0)
 
     # Coverage
     for i in range(m):
         cols = by_house[i]
         h.addRow(1.0, 1.0, len(cols), cols, [1.0] * len(cols))
 
-    # Capacity + linking + coal-mod-5
+    # Capacity + linking + coal-mod-5 + exact opener eliminations
+    pref_w = 0
+    pref_coals = 0
     for j in range(m):
+        pref_w += ws[j]
+        if ws[j] == 2:
+            pref_coals += 1
         yj = y_idx[j]
+        if zero_slack and (pref_w < CAPACITY or (ws[j] == 2 and pref_coals < 5)):
+            h.changeColBounds(yj, 0.0, 0.0)
         cols = []
         vals = []
         for i, c in by_opener[j]:
@@ -333,7 +387,7 @@ def solve_pool_highs(
     elapsed = time.perf_counter() - t0
     info = h.getInfo()
     st_name = h.modelStatusToString(h.getModelStatus())
-    lb = int(round(info.mip_dual_bound)) if info.mip_dual_bound > -1e20 else 0
+    lb = (base_const + int(round(info.mip_dual_bound))) if info.mip_dual_bound > -1e20 else 0
 
     sol = h.getSolution().col_value
     if sol and info.primal_solution_status == highspy.SolutionStatus.kSolutionStatusFeasible:
@@ -656,6 +710,7 @@ def cmd_slice_opt(args: argparse.Namespace) -> int:
                 time_limit_s=args.time_limit,
                 workers=args.workers,
                 max_pos_span=args.max_span,
+                weight_spans=args.weight_spans,
                 strictly_improve=args.strictly_improve,
             )
         else:
@@ -664,7 +719,9 @@ def cmd_slice_opt(args: argparse.Namespace) -> int:
                 houses,
                 incumbent_trips=picked,
                 time_limit_s=args.time_limit,
+                workers=args.workers,
                 max_pos_span=args.max_span,
+                weight_spans=args.weight_spans,
             )
         saved = inc - res.cost
         rem_to_lb = res.cost - res.lower_bound
@@ -722,6 +779,7 @@ def cmd_repack(args: argparse.Namespace) -> int:
                 time_limit_s=args.time_limit,
                 workers=args.workers,
                 max_pos_span=args.max_span,
+                weight_spans=args.weight_spans,
                 strictly_improve=args.strictly_improve,
             )
         else:
@@ -730,7 +788,9 @@ def cmd_repack(args: argparse.Namespace) -> int:
                 houses,
                 incumbent_trips=picked,
                 time_limit_s=args.time_limit,
+                workers=args.workers,
                 max_pos_span=args.max_span,
+                weight_spans=args.weight_spans,
             )
         saved = inc - res.cost
         if res.status in ("OPTIMAL", "OPTIMAL_INCUMBENT") or res.cost == res.lower_bound:
@@ -790,6 +850,7 @@ def main() -> int:
     sp.add_argument("--time-limit", type=float, default=15.0)
     sp.add_argument("--workers", type=int, default=8)
     sp.add_argument("--max-span", type=int, default=None)
+    sp.add_argument("--weight-spans", choices=["tight", "standard", "wide"], default=None)
     sp.add_argument("--strictly-improve", action="store_true")
     sp.add_argument("--solver", choices=["cpsat", "highs"], default="cpsat")
 
@@ -806,6 +867,7 @@ def main() -> int:
     rp.add_argument("--time-limit", type=float, default=10.0)
     rp.add_argument("--workers", type=int, default=8)
     rp.add_argument("--max-span", type=int, default=None)
+    rp.add_argument("--weight-spans", choices=["tight", "standard", "wide"], default=None)
     rp.add_argument("--strictly-improve", action="store_true")
     rp.add_argument("--solver", choices=["cpsat", "highs"], default="cpsat")
 
