@@ -6,7 +6,9 @@
 
 pub mod balanced_beam;
 pub mod beam;
+pub mod beam_lns;
 pub mod check;
+pub mod crossover;
 pub mod improve;
 pub mod parse;
 pub mod repack;
