@@ -31,6 +31,9 @@ pub enum NeighborhoodMode {
     /// capacity, skipping the full coal-free trips between them. Not part of
     /// `All`, so existing runs are unchanged.
     Coal,
+    /// Random spread subsets: `max_trips` trips sampled from a stretch of
+    /// `3 * max_trips` consecutive trips, seeded by `seed`. Not part of `All`.
+    Random,
     All,
 }
 
@@ -47,6 +50,12 @@ pub struct StraddleLnsConfig {
     pub node_limit: u64,
     /// Number of outer sweeps (stops early if a sweep saves 0 minutes).
     pub passes: usize,
+    /// `Coal` mode only: how many nearby donor trips (full, coal-free, holding a
+    /// 5 or 10 lb house) to add next to each coal-carrying or part-empty trip.
+    /// 0 keeps the ticket 18 windows.
+    pub donors: usize,
+    /// `Random` mode only: seed for the subset sampler.
+    pub seed: u64,
 }
 
 impl Default for StraddleLnsConfig {
@@ -58,6 +67,8 @@ impl Default for StraddleLnsConfig {
             min_span: 25,
             node_limit: 250_000,
             passes: 2,
+            donors: 0,
+            seed: 0,
         }
     }
 }
@@ -502,25 +513,94 @@ fn build_neighborhoods(
     }
 
     if mode == NeighborhoodMode::Coal {
-        let interesting: Vec<usize> = (0..m)
-            .filter(|&tid| {
-                let t = &plan[tid];
-                let load: u32 = t.iter().map(|&h| weights[h]).sum();
-                load < CAPACITY || t.iter().any(|&h| weights[h] == 2)
-            })
-            .collect();
-        if interesting.len() >= 2 {
-            let w = max_t.min(interesting.len());
-            let stride = (w / 2).max(1);
+        let has_coal = |t: &Vec<usize>| t.iter().any(|&h| weights[h] == 2);
+        let load = |t: &Vec<usize>| t.iter().map(|&h| weights[h]).sum::<u32>();
+        let interesting: Vec<usize> =
+            (0..m).filter(|&tid| load(&plan[tid]) < CAPACITY || has_coal(&plan[tid])).collect();
+        if cfg.donors == 0 {
+            if interesting.len() >= 2 {
+                let w = max_t.min(interesting.len());
+                let stride = (w / 2).max(1);
+                let mut start = 0usize;
+                loop {
+                    let end = (start + w).min(interesting.len());
+                    raw.push(interesting[end - w..end].to_vec());
+                    if end == interesting.len() {
+                        break;
+                    }
+                    start += stride;
+                }
+            }
+        } else {
+            let is_int: Vec<bool> = {
+                let mut v = vec![false; m];
+                for &t in &interesting {
+                    v[t] = true;
+                }
+                v
+            };
+            let donor: Vec<usize> = (0..m)
+                .filter(|&tid| !is_int[tid] && plan[tid].iter().any(|&h| weights[h] <= 10))
+                .collect();
+            // Each group of `g` interesting trips gets `donors` nearest donors per member.
+            let g = (max_t / (1 + cfg.donors)).max(1).min(interesting.len());
+            let stride = (g / 2).max(1);
             let mut start = 0usize;
-            loop {
-                let end = (start + w).min(interesting.len());
-                raw.push(interesting[end - w..end].to_vec());
+            while g >= 1 && start < interesting.len() {
+                let end = (start + g).min(interesting.len());
+                let mut chosen: Vec<usize> = interesting[start..end].to_vec();
+                let mut seen: HashSet<usize> = chosen.iter().copied().collect();
+                for &tid in &interesting[start..end] {
+                    // nearest donors by position in the i_max order
+                    let p = donor.partition_point(|&d| d < tid);
+                    let (mut lo, mut hi) = (p, p);
+                    let mut added = 0usize;
+                    while added < cfg.donors && (lo > 0 || hi < donor.len()) {
+                        let pick_lo = lo > 0
+                            && (hi >= donor.len() || tid - donor[lo - 1] <= donor[hi] - tid);
+                        let d = if pick_lo {
+                            lo -= 1;
+                            donor[lo]
+                        } else {
+                            hi += 1;
+                            donor[hi - 1]
+                        };
+                        if seen.insert(d) {
+                            chosen.push(d);
+                            added += 1;
+                        }
+                    }
+                }
+                if chosen.len() >= 2 {
+                    chosen.sort_unstable();
+                    raw.push(chosen);
+                }
                 if end == interesting.len() {
                     break;
                 }
                 start += stride;
             }
+        }
+    }
+
+    if mode == NeighborhoodMode::Random && m > max_t {
+        let span = (3 * max_t).min(m);
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15 ^ cfg.seed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as usize
+        };
+        let n_hoods = 2 * m / max_t;
+        for _ in 0..n_hoods {
+            let start = next() % (m - span + 1);
+            let mut pool: Vec<usize> = (start..start + span).collect();
+            for i in 0..max_t {
+                let j = i + next() % (span - i);
+                pool.swap(i, j);
+            }
+            let mut chosen = pool[..max_t].to_vec();
+            chosen.sort_unstable();
+            raw.push(chosen);
         }
     }
 
@@ -601,6 +681,7 @@ fn improve_straddle_lns_impl(
         NeighborhoodMode::Bridge => &[NeighborhoodMode::Bridge],
         NeighborhoodMode::Hotspot => &[NeighborhoodMode::Hotspot],
         NeighborhoodMode::Coal => &[NeighborhoodMode::Coal],
+        NeighborhoodMode::Random => &[NeighborhoodMode::Random],
     };
 
     let mut stats = LnsStats::default();
@@ -754,6 +835,8 @@ mod tests {
             min_span: 6,
             node_limit: 50_000,
             passes: 2,
+            donors: 0,
+            seed: 0,
         };
         let mut total_saved = 0u64;
         for _ in 0..200 {
@@ -802,6 +885,29 @@ mod tests {
     }
 
     #[test]
+    fn coal_donor_mode_never_regresses_and_keeps_adr0001() {
+        let mut rng = Lcg(0xD0D0);
+        let cfg = StraddleLnsConfig {
+            mode: NeighborhoodMode::Coal,
+            max_trips: 12,
+            node_limit: 50_000,
+            donors: 2,
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            let len = 15 + (rng.next() % 250) as usize;
+            let s = random_manifest(&mut rng, len);
+            let w = parse(&s).unwrap();
+            let base = solve_with(&w, Fill::Plain);
+            let before = score(&base);
+            let (after_plan, stats) = improve_straddle_lns(&w, &base, cfg);
+            validate(&w, &after_plan).unwrap_or_else(|e| panic!("{s}: {e}"));
+            assert_eq!(before - score(&after_plan), stats.minutes_saved, "{s}");
+            assert_eq!(trip_max(after_plan.last().unwrap()), w.len() - 1);
+        }
+    }
+
+    #[test]
     fn straddle_beats_consecutive_window_local_minimum() {
         // Construct a plan where a long-span trip straddles middle trips:
         // Trip 0 (i_max=1): [1, 0] -> w=50+50? Let's use weights <= 45:
@@ -833,6 +939,8 @@ mod tests {
             min_span: 10,
             node_limit: 50_000,
             passes: 2,
+            donors: 0,
+            seed: 0,
         };
         let (after_plan, stats) = improve_straddle_lns(&w, &plan, cfg);
         validate(&w, &after_plan).unwrap();

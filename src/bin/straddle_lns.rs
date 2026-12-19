@@ -1,9 +1,11 @@
 //! Usage: straddle_lns <manifest.txt> <in_plan.json> <out_plan.json> [flags]
 //! Flags:
-//!   --mode straddle|bridge|hotspot|coal|all  neighborhood family (default all)
+//!   --mode straddle|bridge|hotspot|coal|random|all  neighborhood family (default all)
 //!   --max-trips N                       trips per neighborhood (default 18)
 //!   --min-excess N                      min suffix excess for straddle/hotspot (default 1)
 //!   --min-span N                        min trip span for bridge (default 25)
+//!   --donors N                          coal mode: nearby donor trips per coal trip (default 0)
+//!   --seed N                            random mode: sampler seed (default 0)
 //!   --nodes N                           BnB node cap per neighborhood (default 250000)
 //!   --passes N                          max outer sweeps (default 2)
 
@@ -15,8 +17,8 @@ fn main() -> ExitCode {
     if args.len() < 4 {
         eprintln!(
             "usage: straddle_lns <manifest.txt> <in_plan.json> <out_plan.json> \
-             [--mode straddle|bridge|hotspot|coal|all] [--max-trips N] [--min-excess N] \
-             [--min-span N] [--nodes N] [--passes N]"
+             [--mode straddle|bridge|hotspot|coal|random|all] [--max-trips N] [--min-excess N] \
+             [--min-span N] [--nodes N] [--passes N] [--donors N] [--seed N]"
         );
         return ExitCode::from(2);
     }
@@ -37,6 +39,7 @@ fn main() -> ExitCode {
                     "bridge" => NeighborhoodMode::Bridge,
                     "hotspot" => NeighborhoodMode::Hotspot,
                     "coal" => NeighborhoodMode::Coal,
+                    "random" => NeighborhoodMode::Random,
                     "all" => NeighborhoodMode::All,
                     other => {
                         eprintln!("unknown mode: {other}");
@@ -59,6 +62,14 @@ fn main() -> ExitCode {
             }
             "--nodes" => {
                 cfg.node_limit = next_val(i, "--nodes").parse().expect("nodes");
+                i += 2;
+            }
+            "--donors" => {
+                cfg.donors = next_val(i, "--donors").parse().expect("donors");
+                i += 2;
+            }
+            "--seed" => {
+                cfg.seed = next_val(i, "--seed").parse().expect("seed");
                 i += 2;
             }
             "--passes" => {

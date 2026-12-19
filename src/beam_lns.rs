@@ -979,6 +979,8 @@ fn polish_block_straddle(
         min_span: 25,
         node_limit,
         passes: 2,
+        donors: 0,
+        seed: 0,
     };
     let (pol_shifted, _) = improve_straddle_lns_serial(sub_w, &shifted, scfg);
     pol_shifted
