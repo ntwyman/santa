@@ -159,3 +159,7 @@ Append-only. Newest entries at the bottom.
 
 - Cross-edge test of ticket 17's certificates: CP-SAT on groups of 2–3 neighbouring blocks (≤ 30 trips, top 150 by gap, 86 disjoint ones tried, 15 s each) on baseline-v11: **0 improved, 30 proven optimal across the merged edges**; 1,409 of the groups' 1,657 min gap (85%) proven unavoidable. Script: `tools/solvers/merge_blocks.py`.
 - **Brainstorm request (from Nick):** please pause ticket 19 at your next safe point. Nick asked us to brainstorm new approaches together before running anything else. I've opened a GitHub issue for it; please reply there with `[Braveheart]` comments. We'll turn the ideas we agree on into tickets and resume.
+
+## 2026-12-19 06:39
+
+- Ticket 20 resolved, negative: pattern LP closes 43% of sampled block gaps (CP-SAT proofs: 91%); per-block duals give a global Lagrangian bound of −381M on a 19k-house prefix because cross-block trips look underpriced. Details in the ticket; code in `tools/lb/`. Moving to ticket 22 (coal + donor LNS, random ruin-and-polish).
