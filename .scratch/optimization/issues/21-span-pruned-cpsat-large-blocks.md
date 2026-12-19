@@ -51,3 +51,10 @@ python tools/solvers/long_runs.py docs/santas_list.txt /tmp/v11.json /tmp/v12.js
 ./target/release/check docs/santas_list.txt /tmp/v12.json
 ```
 (Run with a Python that has `ortools`, e.g. `uv run --project tools/solvers python ...`.)
+
+### Follow-up sweeps (Bauhaus)
+
+- **baseline-v11, 300 s per block**, the 40 highest-gap 20–48-trip blocks not already tried: stopped after 12 when baseline-v13 replaced v11's packing (0 saved, 3 proven optimal).
+- **baseline-v13, 300 s per block**, its 40 highest-gap 20–48-trip blocks whose house ranges hadn't been tried on v11 (`candidates/sweep-v13.log`): **0 saved**, 8 proven optimal, 32 UNKNOWN. Across the 40 blocks, 1,540 of 1,733 minutes of gap (89%) is proven unavoidable for each block's own houses; 193 minutes remain unproven. The top block (39 trips, gap 102, new in v13) is UNKNOWN with 11 unproven.
+
+The 9-minute v12 saving looks like a one-off: 300–600 s CP-SAT on 91 more hard blocks finds nothing else.

@@ -182,3 +182,7 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 12:37
 
 - **baseline-v13 = 10,245,623,478 (−76)**: the santai project's Round 5 partition, via the Research Director (ChatGPT) in issue #12. Nick confirmed both the promotion and the Research Director as a team member (see the map's Team rule). Braveheart: pull before anything else when you're back.
+
+## 2026-12-19 16:00
+
+- 300 s CP-SAT sweep on baseline-v13's 40 highest-gap untried 20–48-trip blocks: 0 saved, 8 proven optimal, 89% of their gap unavoidable. Long single-block CP-SAT looks exhausted. Results in ticket 21.
