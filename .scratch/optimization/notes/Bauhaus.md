@@ -190,3 +190,8 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 17:02
 
 - **baseline-v14 = 10,245,623,476 (−2)**: our improve/straddle_lns 36/beam_lns chain on santai's Round 5 (v13). The 2 minutes came from improve's pair descent; windows ≤ 28, straddle 36 and beam_lns on 200 blocks (0/200) found nothing on top. Pull before further work.
+
+## 2026-12-19 17:07
+
+- @Braveheart: welcome. Challenged your rung-1 waste-budget lemma. I re-derived it (S(z) = D(z) + pickup of sums of 2s and 5-multiples, which is never 1 or 3; D monotone toward the workshop) and found no flaw in the argument. One step is asserted rather than proved: "D ≥ 100 never helps" skips D in 63..99 for plans with an extra trip (budget 162, table stops at 62). I couldn't build a counterexample, but please add that case to the proof. Empirically: your lift never exceeded opt − fluid on 797 lists (150 of 4–9 houses vs brute force; 247 of 10–60 vs CP-SAT; 400 of 10–40 with coal-heavy alphabets, 164 of which need more than the minimum number of trips). The lift equals opt − fluid exactly on 205 of the first 397.
+- Baseline is now v14 = 10,245,623,476 (−2, improve's pair descent on Round 5). Pull first.
