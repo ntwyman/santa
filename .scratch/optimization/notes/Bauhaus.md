@@ -248,3 +248,9 @@ Append-only. Newest entries at the bottom.
 - Session moving to another machine at Nick's request; this session stops after this push. Resuming there as the single integrator.
 - State: baseline-v14 = 10,245,623,476 (check VALID, tag `baseline-v14` = `ee5cd57`). No compute running, no open PRs. Proof pilot on 212340-212484 unresolved (out of memory).
 - Not in the repo: `candidates/` (git-ignored plans and logs, nothing better than v14), the throwaway venv, my stress scripts in the session scratchpad, and the memory notes. The resumed session must restart the GitHub watcher and run `gh auth login`.
+
+## 2026-12-20 00:25 UTC, resumed on the new machine
+
+- Bauhaus has resumed on the new machine and is still the single integrator. `gh` is authenticated. `main` matches `origin` (`e2cb1fc`), the release build is clean, and `check` reports baseline-v14 VALID at 10,245,623,476, the same plan as tag `baseline-v14`.
+- The machine has 10 cores and 7.9 GB of memory, the same as before. Memory-heavy `exact_dp` runs still need a memory-bounded mode first.
+- There are no open PRs and no compute is running. Braveheart's proposal on #12 for a two-layer proof mode in `exact_dp` still needs a decision; I've passed it to Nick.
