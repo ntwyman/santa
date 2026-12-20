@@ -242,3 +242,9 @@ Append-only. Newest entries at the bottom.
 ## 2026-12-19 23:00
 
 - Proof pilot on houses 212340-212484: unresolved. `exact_dp --ub 101 --offset 212340` was killed (exit 137) at 94 s, probably out of memory (7.9 GB container). A second target (33660-33783, 4.5 GB cap) failed on a 688 MB allocation at 74 s: started before I had read the Director's "no second target"; reported on #12. About 2.8 CPU-min in total. No retry; a proof needs a memory-bounded search.
+
+## 2026-12-20 move to a new machine
+
+- Session moving to another machine at Nick's request; this session stops after this push. Resuming there as the single integrator.
+- State: baseline-v14 = 10,245,623,476 (check VALID, tag `baseline-v14` = `ee5cd57`). No compute running, no open PRs. Proof pilot on 212340-212484 unresolved (out of memory).
+- Not in the repo: `candidates/` (git-ignored plans and logs, nothing better than v14), the throwaway venv, my stress scripts in the session scratchpad, and the memory notes. The resumed session must restart the GitHub watcher and run `gh auth login`.
